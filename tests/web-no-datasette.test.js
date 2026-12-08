@@ -56,9 +56,9 @@ test('app.js exposes api() and no longer exposes sql() or PHISH', () => {
 });
 
 test('no page links to the canned queries', () => {
-  // /phish is Datasette's index. It is the LAN operator's console and is not
-  // part of the public site, so the footer link goes; the compliance notice
-  // beside it is untouched.
+  // /phish was Datasette's index, the operator's console. Datasette is gone
+  // (2026-12-08), so a link to it would be dead; the compliance notice beside
+  // it is untouched.
   for (const rel of SERVED) {
     const text = read(rel);
     assert.ok(!text.includes('All canned queries'), `${rel} still links to /phish`);

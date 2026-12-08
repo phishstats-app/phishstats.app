@@ -1,5 +1,5 @@
 // Venue clock lookup shared by the Node ingest (lib/timezone.js) and the
-// song page (served by Datasette from /assets/). One source so the two
+// song page (served from /assets/). One source so the two
 // never disagree about what "local event time" means.
 //
 // Resolution order: a city override for split-zone states, then the state

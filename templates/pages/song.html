@@ -566,7 +566,7 @@
     out.innerHTML = '<div class="state"><h1>' + esc(name) + '</h1><p>Pulling the history…</p></div>';
   }
   function showError(e) {
-    out.innerHTML = '<div class="state"><h1>Couldn’t load that</h1><p>The local Datasette service didn’t answer. Check that it’s running, then try again.</p><div class="err">' + esc(e && e.message || e) + '</div></div>';
+    out.innerHTML = '<div class="state"><h1>Couldn’t load that</h1><p>The site didn’t answer. Give it a moment, then try again.</p><div class="err">' + esc(e && e.message || e) + '</div></div>';
   }
 
   // ---- significance --------------------------------------------------------
