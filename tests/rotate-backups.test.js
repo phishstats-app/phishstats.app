@@ -181,6 +181,16 @@ test('a late retry still clears a third, older backup', () => {
   assert.deepEqual(removed, ['backup-web-a-2026-10-26']);
 });
 
+test('the Saturday slot, started on time, already rotates: the newest is over five days old', () => {
+  const saturday = Date.parse('2026-11-07T19:17:00Z');
+  const { removed, code } = run([
+    auto('web-a', '2026-10-26'), auto('web-b', '2026-10-26'),
+    auto('web-a', '2026-11-02'), auto('web-b', '2026-11-02'),
+  ], undefined, saturday);
+  assert.deepEqual(removed.sort(), ['backup-web-a-2026-10-26', 'backup-web-b-2026-10-26']);
+  assert.equal(code, 0);
+});
+
 test('the Sunday slot, however late on Sunday, is not mistaken for a run after the backup', () => {
   const lateSunday = Date.parse('2026-11-08T23:50:00Z');
   const { removed } = run([

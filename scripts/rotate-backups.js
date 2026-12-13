@@ -1,7 +1,8 @@
 'use strict';
 // Rotates the site's OCI boot-volume backups before the weekly backup policy
 // runs, so the run always has room. Run by .github/workflows/backups.yml on
-// Sundays; not part of the site and not run on the servers.
+// Saturdays, with Sunday and Monday retries; not part of the site and not run
+// on the servers.
 //
 // The tenancy allows five boot-volume backups in total. The policy backs up
 // each server every Monday at 13:00 UTC and each server keeps two backups,
@@ -33,7 +34,8 @@ const { spawnSync } = require('node:child_process');
 const SLOTS = 5;
 const MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // A newest backup younger than this is this week's: the policy has already
-// run. The Sunday slot sees a newest of six days, well clear of it.
+// run. The Saturday slot (19:17 UTC) sees a newest of five days and six
+// hours, the Sunday retry one of six days.
 const FRESH_MS = 5 * 24 * 60 * 60 * 1000;
 const HELD_STATES = new Set(['AVAILABLE', 'CREATING', 'REQUEST_RECEIVED']);
 
