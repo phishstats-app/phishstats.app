@@ -1,7 +1,7 @@
 'use strict';
 // Rotates the site's OCI boot-volume backups before the weekly backup policy
 // runs, so the run always has room. Run by .github/workflows/backups.yml on
-// Saturdays, with Sunday and Monday retries; not part of the site and not run
+// Thursdays, with Saturday, Sunday and Monday retries; not part of the site and not run
 // on the servers.
 //
 // The tenancy allows five boot-volume backups in total. The policy backs up
@@ -21,8 +21,8 @@
 //   - only SCHEDULED backups are touched; a manual or FAULTY one is reported
 //     and left for a person;
 //   - nothing younger than seven days is deleted;
-//   - once this week's backup exists (a server's newest is under five days
-//     old) last week's is kept too: GitHub can start a scheduled run hours
+//   - once this week's backup exists (a server's newest is under three days
+//     old) last week's is kept too: GitHub can start a scheduled run a day
 //     late, and a retry that lands after Monday's backup must not take a
 //     server down to one. Such a server needs no slot until next week;
 //   - when the next run would still not fit afterwards, exit 2 so the
@@ -34,9 +34,9 @@ const { spawnSync } = require('node:child_process');
 const SLOTS = 5;
 const MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // A newest backup younger than this is this week's: the policy has already
-// run. The Saturday slot (19:17 UTC) sees a newest of five days and six
-// hours, the Sunday retry one of six days.
-const FRESH_MS = 5 * 24 * 60 * 60 * 1000;
+// run. The Thursday slot (19:17 UTC) sees a newest of three days and six
+// hours; a Monday retry is covered until it runs three days late.
+const FRESH_MS = 3 * 24 * 60 * 60 * 1000;
 const HELD_STATES = new Set(['AVAILABLE', 'CREATING', 'REQUEST_RECEIVED']);
 
 // The server a scheduled backup belongs to: OCI names it "Auto-backup for

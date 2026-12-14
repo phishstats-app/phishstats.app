@@ -3,13 +3,13 @@ name: Backups
 # Keeps the servers' OCI boot-volume backups inside the tenancy's five slots.
 # The backup policy runs Mondays at 13:00 UTC and each server keeps two
 # backups; before the run, scripts/rotate-backups.js deletes all but each
-# server's newest, so the run always has room. Saturday 19:17 UTC is the slot;
-# Sunday 13:17 and Monday 07:17 UTC are retries in case GitHub delays or drops
+# server's newest, so the run always has room. Thursday 19:17 UTC is the slot;
+# Saturday 19:17, Sunday 13:17 and Monday 07:17 UTC are retries in case GitHub delays or drops
 # a scheduled run (each is a no-op once the rotation is done). GitHub starts
 # scheduled runs late: 20 minutes in October 2026, 8 hours by December, and on
 # 2026-12-13 the Sunday run had not started 9 hours on, with the rotation due
-# by Sunday 15:00 UTC. Saturday leaves 20 hours for that. The slot must stay
-# more than five days after Monday 13:00 UTC, or the rotation takes the newest
+# by Sunday 15:00 UTC. Thursday leaves nearly three days for that. The slot must
+# stay more than three days after Monday 13:00 UTC, or the rotation takes the newest
 # backup for this week's and keeps both (see scripts/rotate-backups.js); a run
 # that starts after Monday's backup keeps last week's too for the same reason.
 # A manual run defaults to a dry run, which lists what it would delete and
@@ -22,6 +22,7 @@ name: Backups
 # incident instead of passing unnoticed.
 on:
   schedule:
+    - cron: '17 19 * * 4'
     - cron: '17 19 * * 6'
     - cron: '17 13 * * 0'
     - cron: '17 7 * * 1'

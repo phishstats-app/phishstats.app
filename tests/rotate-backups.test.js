@@ -181,7 +181,28 @@ test('a late retry still clears a third, older backup', () => {
   assert.deepEqual(removed, ['backup-web-a-2026-10-26']);
 });
 
-test('the Saturday slot, started on time, already rotates: the newest is over five days old', () => {
+test('the Thursday slot, started on time, already rotates: the newest is over three days old', () => {
+  const thursday = Date.parse('2026-11-05T19:17:00Z');
+  const { removed, code, lines } = run([
+    auto('web-a', '2026-10-26'), auto('web-b', '2026-10-26'),
+    auto('web-a', '2026-11-02'), auto('web-b', '2026-11-02'),
+  ], undefined, thursday);
+  assert.deepEqual(removed.sort(), ['backup-web-a-2026-10-26', 'backup-web-b-2026-10-26']);
+  assert.equal(code, 0);
+  assert.ok(lines.includes('after rotation: 2 held; the next run needs 4 of 5'));
+});
+
+test('a Monday retry that GitHub starts two days late still keeps last week\'s pair', () => {
+  const wednesday = Date.parse('2026-11-11T12:00:00Z');
+  const { removed, lines } = run([
+    auto('web-a', '2026-11-02'), auto('web-b', '2026-11-02'),
+    auto('web-a', '2026-11-09'), auto('web-b', '2026-11-09'),
+  ], undefined, wednesday);
+  assert.deepEqual(removed, []);
+  assert.equal(lines.filter((l) => l.includes("this week's backup is taken, last week's kept")).length, 2);
+});
+
+test('the Saturday retry rotates when Thursday\'s run never happened', () => {
   const saturday = Date.parse('2026-11-07T19:17:00Z');
   const { removed, code } = run([
     auto('web-a', '2026-10-26'), auto('web-b', '2026-10-26'),
