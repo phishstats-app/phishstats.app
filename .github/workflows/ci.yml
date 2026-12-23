@@ -100,7 +100,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          # "Re-run all jobs" on an earlier run is the rollback that needs no
+          # desktop: it rebuilds that commit with a new build time, which the
+          # servers accept. The run number does not change on a re-run, so a
+          # second attempt needs its own tag or it collides with the first.
           tag="deploy-$GITHUB_RUN_NUMBER"
+          if [ "$GITHUB_RUN_ATTEMPT" -gt 1 ]; then tag="$tag-$GITHUB_RUN_ATTEMPT"; fi
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           # Draft first so the servers never see a release whose assets are
           # still uploading; publishing flips it to "latest" in one step.
           gh release create "$tag" --draft --target "$GITHUB_SHA" --title "$tag" \
@@ -112,4 +118,4 @@ jobs:
             | tail -n +31 | while read -r old; do gh release delete "$old" --yes --cleanup-tag; done
       - name: Summary
         run: |
-          { echo "## Released deploy-$GITHUB_RUN_NUMBER"; echo; cat "$RUNNER_TEMP/build.txt"; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "## Released $RELEASE_TAG"; echo; cat "$RUNNER_TEMP/build.txt"; } >> "$GITHUB_STEP_SUMMARY"
