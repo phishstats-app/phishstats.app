@@ -37,7 +37,8 @@ test('md accepts month-day only', () => {
 
 test('yearStart accepts only the first of January', () => {
   assert.deepEqual(ok({ y: 'yearStart' }, { y: '2026-01-01' }), { y: '2026-01-01' });
-  for (const y of ['2026-06-01', '2026-01-02', '2026', '0000-01-01']) bad({ y: 'yearStart' }, { y });
+  for (const y of ['2026-06-01', '2026-01-02', '2026', '0000-01-01', '0001-01-01', '1982-01-01', '2100-01-01']) bad({ y: 'yearStart' }, { y });
+  assert.deepEqual(ok({ y: 'yearStart' }, { y: '1983-01-01' }), { y: '1983-01-01' });
 });
 
 test('int accepts a plain positive id and returns a number', () => {

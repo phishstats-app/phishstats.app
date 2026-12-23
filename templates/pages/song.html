@@ -86,7 +86,8 @@
   // The account posts each song as it starts. Reading the public feed from
   // the browser needs no login and no server. This is the same parsing the
   // nightly ingest uses (lib/bsky.js); keep the two in step.
-  var BSKY_FEED = 'https://public.api.bsky.app/xrpc/app.bsky.feed.getAuthorFeed?actor=phish.com&limit=60&filter=posts_no_replies';
+  var BSKY_HOSTS = ['https://public.api.bsky.app', 'https://api.bsky.app'];
+  var BSKY_FEED = '/xrpc/app.bsky.feed.getAuthorFeed?actor=phish.com&limit=60&filter=posts_no_replies';
   // A show counts as "tonight" while its newest post is under 8 hours old.
   // ?livewindow=48 widens that (hours) to review a recent show's timings.
   var LIVE_WINDOW_MS = (Number(new URLSearchParams(location.search).get('livewindow')) || 8) * 3600 * 1000;
@@ -151,7 +152,7 @@
     return entries;
   }
 
-  var live = { entries: null, fetchedAt: null, error: null, official: {} };
+  var live = { entries: null, fetchedAt: null, error: null, official: {}, officialFor: null };
 
   // ---- set closers: when they end (assets/live-end.js) ------------------
   // How long sets usually run, fetched once; until it arrives the built-in
@@ -214,6 +215,7 @@
   var liveFacts = { key: '', lengths: {}, songs: {} };
   var keyToSong = null;
   function catalogSong(name) {
+    if (!songs.length) return null;
     if (!keyToSong) { keyToSong = {}; songs.forEach(function (s) { keyToSong[bskyKey(s.name)] = s; }); }
     return keyToSong[bskyKey(name)] || null;
   }
@@ -249,6 +251,7 @@
   // show bustout, a debut; 2 = a top-three length, a 50+ gap, a third-ever
   // performance; 1 = top five or past the median, worth a glance only.
   function liveNote(e, elapsedMs) {
+    if (!songs.length) return null;   // no catalog yet: nothing to judge by
     var s = catalogSong(e.song);
     if (!s) return { tier: 3, text: 'not in the phish.net catalog: a debut, or a cover not listed yet', prov: true, brief: 'possible debut' };
     var parts = [], tier = 0, brief = '', f = liveFacts.songs[s.id];
@@ -308,26 +311,44 @@
     var latest = all.length ? all[all.length - 1] : null;
     var newest = latest ? Math.max(latest.posted_at.getTime(), latest.show_ended_at ? latest.show_ended_at.getTime() : 0) : 0;
     live.entries = latest && (Date.now() - newest) < LIVE_WINDOW_MS ? all.filter(function (e) { return e.showdate === latest.showdate; }) : [];
+    // A tab left open from last night still holds that show's official lengths,
+    // and a song played both nights would wear the old one until the new arrive.
+    if (live.entries.length && live.officialFor !== latest.showdate) { live.official = {}; live.officialFor = latest.showdate; }
+    // Songs first; the notes and official lengths follow when they arrive.
+    if (live.entries.length) renderLive();
     return live.entries.length ? Promise.all([loadOfficial(live.entries[0].showdate), loadLiveFacts(live.entries)]) : null;
   }
   // The edge caches each URL; a parameter that changes every ten seconds
   // bounds how stale a copy can be while viewers in the same ten seconds
   // still share one. no-store keeps the browser's own cache (max-age=30) out.
-  function feedUrl() { return BSKY_FEED + '&t=' + Math.floor(Date.now() / 10000); }
+  function feedUrl(host) { return host + BSKY_FEED + '&t=' + Math.floor(Date.now() / 10000); }
   function addSocketPost(uri, record, receivedAt) {
     socketPosts[uri] = { text: record.text, createdAt: postTime(record.createdAt, receivedAt) };
     live.fetchedAt = new Date(); live.error = null;
     Promise.resolve().then(applyPosts).catch(function () {}).then(afterLive);
   }
+  // The documented host first, the AppView when it hangs or errors; the same
+  // order as lib/bsky.js.
+  function fetchFeed(i) {
+    var stop = new AbortController(), timer = setTimeout(function () { stop.abort(); }, 8000);
+    return fetch(feedUrl(BSKY_HOSTS[i]), { cache: 'no-store', signal: stop.signal })
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { clearTimeout(timer); return j; }, function (e) { clearTimeout(timer); if (i + 1 < BSKY_HOSTS.length) return fetchFeed(i + 1); throw e; });
+  }
+  var feedAsked = 0, feedShown = 0;
   function loadLive() {
-    fetch(feedUrl(), { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }).then(function (j) {
+    var asked = ++feedAsked;
+    fetchFeed(0).then(function (j) {
+      // A slow answer that lands after a newer one is older news.
+      if (asked < feedShown) return;
+      feedShown = asked;
       feedPosts = {};
       (j.feed || []).filter(function (f) { return !f.reason && f.post && f.post.record; })
         .forEach(function (f) { feedPosts[f.post.uri] = { text: f.post.record.text, createdAt: postTime(f.post.record.createdAt, f.post.indexedAt) }; });
       Object.keys(socketPosts).forEach(function (k) { if (feedPosts[k]) delete socketPosts[k]; });
       live.fetchedAt = new Date(); live.error = null;
       return applyPosts();
-    }).catch(function (e) { live.error = e; live.fetchedAt = new Date(); }).then(afterLive);
+    }).catch(function (e) { live.error = e; }).then(afterLive);
   }
   // A show under way that the stats do not have yet, and whether this song
   // has been played in it. Null once the show is on file (or with no show).
@@ -521,7 +542,12 @@
     document.querySelectorAll('[data-fetched]').forEach(function (n) { n.textContent = 'updated ' + clock(now - new Date(n.dataset.fetched)) + ' ago'; });
   }, 1000);
   setInterval(loadLive, 60 * 1000);
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) loadLive(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    // A tab left open overnight: the landing is still last night's.
+    if ($('landing') && P.showDay && (P.showDay() !== landingDay || Date.now() - landingAt > 3 * 3600 * 1000)) showEmpty();
+    loadLive();
+  });
   loadLive();
 
   // Real time: Bluesky's Jetstream (a public websocket firehose, filtered to
@@ -555,7 +581,9 @@
   })(5000);
 
   // ---- states --------------------------------------------------------------
+  var landingDay = null, landingAt = 0;   // this device's day; abroad the venue's turns later, hence the age too
   function showEmpty() {
+    landingDay = P.showDay ? P.showDay() : null; landingAt = Date.now();
     out.innerHTML = '<div id="landing"></div>';
     // The status strip, show-day forecast, latest show, season and "today in
     // history" (assets/landing.js).
@@ -643,13 +671,15 @@
   // from the live posts (matched on "City, ST"), else the latest show's.
   function currentVenue(core) {
     if (pickedVenueId && venueById[pickedVenueId]) return venueById[pickedVenueId];
-    if (live.entries && live.entries.length) {
-      var loc = live.entries[0].location.toLowerCase();
-      var hits = venues.filter(function (v) { return (v.city + ', ' + v.state).toLowerCase() === loc; })
-        .sort(function (a, b) { return b.last_show.localeCompare(a.last_show); });
-      if (hits[0]) return hits[0];
-    }
-    return venueById[core.latest_venueid] || null;
+    return tonightVenue() || venueById[core.latest_venueid] || null;
+  }
+  // Where the show in the live panel is: the city's most recently played venue
+  // (the posts name a city, not a venue). Null with no show under way.
+  function tonightVenue() {
+    if (!live.entries || !live.entries.length) return null;
+    var loc = live.entries[0].location.toLowerCase();
+    return venues.filter(function (v) { return (v.city + ', ' + v.state).toLowerCase() === loc; })
+      .sort(function (a, b) { return b.last_show.localeCompare(a.last_show); })[0] || null;
   }
 
   // Everywhere-vs-here comparison. Rates are plays per show so a venue with
@@ -658,8 +688,14 @@
     var here = hist.filter(function (h) { return h.venueid === venue.venueid; });
     var overallRate = core.times_played / Math.max(1, showsSinceDebut);
     var hereRate = here.length / Math.max(1, venue.shows);
-    var thisRun = here.filter(function (h) { return h.showyear === yearOf(venue.last_show) && venue.shows_this_year > 0; });
-    var latestYear = yearOf(core.latest_show);
+    // The run: this venue within six days of its newest show, tonight's
+    // included (landing/run-shows uses the same six days). Not the calendar
+    // year: July at MSG is another run, and New Year's crosses two years.
+    var there = tonightVenue(), isTonight = !!there && there.venueid === venue.venueid;
+    var newest = isTonight ? live.entries[0].showdate : venue.last_show;
+    var since = function (d) { return (new Date(newest + 'T12:00:00') - new Date(d + 'T12:00:00')) / 86400000; };
+    var thisRun = here.filter(function (h) { return since(h.showdate) < 6.5; });
+    var t = isTonight ? tonightFor(core) : null;   // null once tonight's show is on file
     return {
       venue: venue, here: here, plays: here.length, shows: venue.shows,
       hereRate: hereRate, overallRate: overallRate,
@@ -667,7 +703,8 @@
       last: here[0] || null, first: here.length ? here[here.length - 1] : null,
       opened: here.filter(function (h) { return h.opened; }).length,
       encored: here.filter(function (h) { return h.encored; }).length,
-      thisRun: venue.shows_this_year > 0 && yearOf(venue.last_show) === latestYear ? thisRun : null,
+      thisRun: isTonight || venue.last_show === core.latest_show ? thisRun : null,
+      runPlays: thisRun.length + (t && t.played ? 1 : 0),
     };
   }
   var showsSinceDebut = 0;
@@ -898,7 +935,7 @@
       stat(vs.last ? fmtDate(vs.last.showdate) : '–', 'last time here', vs.last ? slotName(vs.last) : '') +
       stat(vs.first ? fmtDate(vs.first.showdate) : '–', 'first time here', vs.first && vs.plays > 1 ? n(vs.plays) + ' times total' : '') +
       stat(n(vs.opened) + ' / ' + n(vs.encored), 'opened / encored here', hereShows ? 'of ' + n(hereShows) + ' plays here' : '') +
-      (vs.thisRun !== null ? stat(vs.thisRun.length ? n(vs.thisRun.length) + '×' : '0', 'this run so far', v.shows_this_year + ' show' + (v.shows_this_year === 1 ? '' : 's') + ' here in ' + yearOf(v.last_show)) : '');
+      (vs.thisRun !== null ? stat(vs.runPlays ? n(vs.runPlays) + '×' : '0', 'this run so far', '') : '');
     var list = vs.here.slice(0, 5).map(function (h) { return perfRow(h, { sameVenue: true }); }).join('');
     var datalist = '<datalist id="venueList">' + venues.slice(0, 400).map(function (x) { return '<option value="' + esc(x.venue + ' · ' + x.city + ', ' + x.state) + '"></option>'; }).join('') + '</datalist>';
     return '<section class="sec" id="venueSec"><div class="head"><h2>At <a href="' + P.venuePage(v.venueid) + '">' + esc(v.venue) + '</a></h2>' +
@@ -974,7 +1011,7 @@
   if (initial) {
     q.value = initial; clearBtn.hidden = false;
     listReady.then(function () {
-      var hit = songs.filter(function (s) { return s.key === initial.toLowerCase(); })[0] || match(initial)[0];
+      var hit = songs.filter(function (s) { return s.key === initial.toLowerCase(); })[0] || songs.filter(function (s) { return bskyKey(s.name) === bskyKey(initial); })[0];
       if (hit) { currentId = hit.id; q.value = hit.name; load(hit.id); renderLive(); }
     });
   } else {

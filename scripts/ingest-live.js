@@ -19,16 +19,18 @@ const { loadApiKey } = require('../lib/apikey');
 const { withTimeout, withMaxBytes } = require('../lib/http');
 
 // Every outside call is bounded, since the job holds the database lock while
-// it runs (lib/http.js). phish.in's gateway can take a minute on a heavy page.
+// it runs (lib/http.js).
 // And every answer has a size limit: the jobs run in 1 GB of memory, and the
 // largest real answer (a year of phish.net setlists) is a few megabytes.
 const MAX_BYTES = 32 * 1024 * 1024;
 const quickFetch = withMaxBytes(withTimeout(fetch, 30 * 1000), MAX_BYTES);
-const phishinFetch = withMaxBytes(withTimeout(fetch, 90 * 1000), MAX_BYTES);
 
 const ROOT = path.join(__dirname, '..');
 const DB_PATH = process.env.PHISH_DB_PATH || path.join(ROOT, 'data', 'phish.db');
 const LOG_DIR = process.env.PHISH_LOG_DIR || path.join(ROOT, 'logs');
+// One-off repair: read the Bluesky feed back to this date (2025-04-01) instead
+// of the last two days, to refill posts an older sync dropped.
+const BSKY_SINCE = process.env.PHISH_BSKY_SINCE ? new Date(process.env.PHISH_BSKY_SINCE) : undefined;
 const LOG_RETENTION_DAYS = Number(process.env.PHISH_LOG_RETENTION_DAYS) || 3 * 365;
 
 async function main() {
@@ -46,7 +48,7 @@ async function main() {
 
     const steps = [
       ['Scheduled shows', () => syncScheduledShows(db, createClient({ apiKey: loadApiKey(), fetchImpl: quickFetch }), { now: started }).then((r) => `${r.total} dates, ${r.upcoming.length} upcoming` + (r.upcoming[0] ? ` (next ${r.upcoming[0].showdate} ${r.upcoming[0].venue})` : ''))],
-      ['Bluesky', () => syncBsky(db, quickFetch).then((r) => `${r.posts} song posts, ${r.shows.length} show(s), ${r.unmatched} unmatched` + (r.host !== 'public.api.bsky.app' ? ` (via ${r.host})` : ''))],
+      ['Bluesky', () => syncBsky(db, quickFetch, { since: BSKY_SINCE }).then((r) => `${r.posts} song posts, ${r.shows.length} show(s), ${r.unmatched} unmatched` + (r.host !== 'public.api.bsky.app' ? ` (via ${r.host})` : ''))],
       // After Bluesky, which is where the "now available" recap arrives.
       ['Recapped shows', () => syncRecappedShows(db, createClient({ apiKey: loadApiKey(), fetchImpl: quickFetch }), { now: started }).then((r) =>
         r.added.length ? `stored ${r.added.join(', ')} from phish.net` : r.waiting.length ? `waiting: ${r.waiting.join(' | ')}` : 'none pending')],

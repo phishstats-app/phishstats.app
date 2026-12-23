@@ -185,6 +185,13 @@ test('an id list longer than thirty is refused', () => {
   db.close();
 });
 
+test('names every object inherits are not endpoints', () => {
+  const db = fixtureHandle();
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assert.equal(call(db, name, {}).status, 404, name);
+  }
+});
+
 test('unknown endpoints are 404, and no SQL is reachable', () => {
   const db = fixtureHandle();
   for (const name of ['nope', 'song/nope', 'catalog', 'show/pick', '']) {

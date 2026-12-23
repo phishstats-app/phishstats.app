@@ -10,15 +10,21 @@
   var seasonStats = P.seasonStats;
   var TZ = window.PhishTimeZones;
 
-  function localDate(tz) {
+  function localDate(tz, back) {
     // YYYY-MM-DD "today" on the venue's clock when known, else the device's.
-    var d = new Date();
+    var d = new Date(Date.now() - (back || 0));
     if (tz) {
       var parts = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
       var m = {}; parts.forEach(function (p) { m[p.type] = p.value; });
       return m.year + '-' + m.month + '-' + m.day;
     }
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+
+  // The show day: the calendar date until 4 AM, so a show that runs past
+  // midnight (every Dec 31) is still tonight's.
+  function showDay(tz) {
+    return localDate(tz, 4 * 3600 * 1000);
   }
 
   // ---- Today in history --------------------------------------------------
@@ -235,7 +241,7 @@
     return api('landing/scheduled', { d: localDate(null) }).then(function (rows) {
       return rows.filter(function (s) {
         var tz = TZ ? TZ.venueTimeZone({ city: s.city, state: s.state, country: s.country }) : null;
-        return s.showdate === localDate(tz);
+        return s.showdate === showDay(tz);
       })[0] || null;
     });
   }
@@ -295,7 +301,7 @@
   // run and tour cards use it too: their lists are subsets of the year's.
   function seasonCard(title, sub, st, ref, year, extra) {
     if (!st) return '';
-    function cmp(v, ref, fmt, higherIsMore) {
+    function cmp(v, ref) {
       if (!ref || ref === v) return '';
       var d = v - ref, pct = Math.round(100 * d / ref);
       if (Math.abs(pct) < 5) return ' <small title="within 5% of the year average">≈ year</small>';
@@ -305,7 +311,7 @@
       ['Shows', n(st.shows), ''],
       ['Songs per show', st.songs.toFixed(1), cmp(st.songs, ref && ref.songs)],
       ['Average song length', st.avgMs ? mmss(st.avgMs) : '–', st.avgMs ? cmp(st.avgMs, ref && ref.avgMs) : ''],
-      ['15+ minute songs per show', st.jams15.toFixed(1), cmp(st.jams15, ref && ref.jams15)],
+      ['15+ minute songs per show', st.avgMs ? st.jams15.toFixed(1) : '–', st.avgMs ? cmp(st.jams15, ref && ref.jams15) : ''],
       ['Segues per show', st.segues.toFixed(1), cmp(st.segues, ref && ref.segues)],
       ['Music per show', st.music ? Math.round(st.music / 60000) + ' min' : '–', '']
     ];
@@ -334,6 +340,12 @@
     return tourIndex ? P.tourLink(tourIndex, name) : esc(name);
   }
 
+  // The first day to load for the latest show's run and tour. They can cross New
+  // Year, so in January the rows start a year earlier.
+  function rowsFrom(latest) {
+    var year = Number(latest.slice(0, 4));
+    return (latest.slice(5, 7) === '01' ? year - 1 : year) + '-01-01';
+  }
   function renderSeason(el) {
     api('season/year').then(function (y) {
       var latest = y[0] && y[0].latest; if (!latest) { el.innerHTML = ''; return; }
@@ -343,24 +355,25 @@
       // year. Before the fall dates are announced in summer it stays "so far".
       var review = Number(y[0].remaining) === 0 && localDate(null) > latest && (localDate(null).slice(0, 4) > year || latest >= year + '-12-01');
       var A = { y: y0 };
+      var S = { y: rowsFrom(latest) };   // the run and tour cards; the year card takes only its own
       // The tour list is awaited with the rest so the tour card's title is
       // either a link or plain text once, never rewritten under the reader.
       // It is cached in app.js, so this costs one request per page load.
-      return Promise.all([api('season/shows', A), api('season/tops', A), review ? api('season/review', A) : null, review ? api('season/most-played', A) : null, P.loadTours().catch(function () { return null; }),
+      return Promise.all([api('season/shows', S), api('season/tops', S), review ? api('season/review', A) : null, review ? api('season/most-played', A) : null, P.loadTours().catch(function () { return null; }),
         api('landing/scheduled', { d: localDate(null) }).catch(function () { return []; })]).then(function (r) {
-        var shows = r[0], tops = r[1];
+        var recent = r[0], tops = r[1], shows = recent.filter(function (s) { return s.showdate >= y0; });
         tourIndex = r[4];
         if (!shows.length) { el.innerHTML = ''; return; }
         var last = shows[shows.length - 1];
         // The run: the latest venue's consecutive nights (a gap of more than 3 days ends it).
         var run = [last];
-        for (var i = shows.length - 2; i >= 0; i--) {
-          var a = shows[i], b = run[0];
+        for (var i = recent.length - 2; i >= 0; i--) {
+          var a = recent[i], b = run[0];
           if (a.venueid !== last.venueid || (new Date(b.showdate) - new Date(a.showdate)) / 86400000 > 3) break;
           run.unshift(a);
         }
         var tourName = last.tourname && last.tourname !== 'Not Part of a Tour' ? last.tourname : null;
-        var tour = tourName ? shows.filter(function (s) { return s.tourname === tourName; }) : [];
+        var tour = tourName ? recent.filter(function (s) { return s.tourname === tourName; }) : [];
         var yearSt = seasonStats(shows, tops), runSt = seasonStats(run, tops), tourSt = seasonStats(tour, tops);
         var span = function (rows) { return rows.length > 1 ? fmtDate(rows[0].showdate) + ' – ' + fmtDate(rows[rows.length - 1].showdate) : fmtDate(rows[0].showdate); };
         // A run is still going when the venue has another date scheduled
@@ -376,7 +389,7 @@
         var nights = function (k) { return n(k) + (k === 1 ? ' night' : ' nights'); };
         var cards = [];
         if (showRun) cards.push(seasonCard('This run', esc(last.venue) + ' · ' + nights(run.length) + (runOngoing ? ' so far' : '') + ', ' + span(run) + (tourIsRun && tourName ? ' · opens ' + tourTitle(tourName) : ''), runSt, yearSt, year));
-        if (tour.length && tour.length !== shows.length && !(tourIsRun && showRun)) cards.push(seasonCard(tourTitle(tourName), n(tour.length) + (tour.length === 1 ? ' show' : ' shows') + ', ' + span(tour) + (showRun && tour.length > run.length ? ' · run included' : ''), tourSt, yearSt, year));
+        if (tour.length && (tour.length !== shows.length || tour[0].showdate < y0) && !(tourIsRun && showRun)) cards.push(seasonCard(tourTitle(tourName), n(tour.length) + (tour.length === 1 ? ' show' : ' shows') + ', ' + span(tour) + (showRun && tour.length > run.length ? ' · run included' : ''), tourSt, yearSt, year));
         var extra = [];
         if (review && r[2] && r[2][0]) {
           var rv = r[2][0];
@@ -512,10 +525,10 @@
   function loadNow(el, tonightP, latestP) {
     now.el = el;
     var today = localDate(null), soft = function (p) { return p ? p.catch(function () { return null; }) : null; };
-    return Promise.all([api('landing/status', { d: today }), soft(api('landing/due', { d: today })), soft(tonightP), soft(latestP)]).then(function (r) {
+    return Promise.all([soft(tonightP).then(function (t) { return api('landing/status', { d: t ? t.showdate : today }); }), soft(api('landing/due', { d: today })), soft(tonightP), soft(latestP)]).then(function (r) {
       var st = r[0][0] || null, tonight = r[2];
       var mode = tonight ? 'tonight' : modeOf(st, today);
-      var tourY = st && st.last_date.slice(0, 4) + '-01-01';
+      var tourY = st && rowsFrom(st.last_date);
       return Promise.all([
         tonight ? soft(api('landing/run-shows', { v: tonight.venueid, d: tonight.showdate })) : null,
         tonight ? soft(api('landing/run-left', { v: tonight.venueid, d: tonight.showdate })) : null,
@@ -560,6 +573,7 @@
       .catch(function () {});
   }
 
+  window.Phish.showDay = showDay;
   window.Phish.renderLanding = renderLanding;
   window.Phish.landingLive = landingLive;
 })();

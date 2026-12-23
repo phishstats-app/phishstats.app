@@ -79,3 +79,20 @@ test('warm runs every request across turns of the event loop and survives a fail
   assert.equal(log.lines[0][0], 'info');
   assert.match(log.lines[0][1], /warmed 2 of 3/);
 });
+
+test('during a New Year\'s Eve show the warm list has the night and the season browsers ask for', () => {
+  // 8 PM in New York on Dec 31 is 01:00 UTC on Jan 1. Browsers send Dec 31 and
+  // ask for 2026, the year of the latest show on file.
+  const list = names(warmRequests(new Date('2027-01-01T01:00:00Z'), new Set([2025, 2026])));
+  for (const expected of [
+    '/api/landing/scheduled?d=2026-12-31', '/api/landing/scheduled?d=2027-01-01', '/api/landing/due?d=2026-12-31',
+    '/api/landing/history?md=12-31', '/api/landing/openers?slot=set1&d=2026-12-31', '/api/landing/encore-openers?d=2026-12-31',
+    '/api/season/shows?y=2026-01-01', '/api/season/tops?y=2026-01-01',
+  ]) assert.ok(list.includes(expected), `${expected} is warmed`);
+  assert.ok(!list.includes('/api/season/shows?y=2027-01-01'));
+});
+
+test('once a January show is on file, both years behind the run card are warmed', () => {
+  const list = names(warmRequests(new Date('2027-01-02T18:00:00Z'), new Set([2026, 2027])));
+  assert.ok(list.includes('/api/season/shows?y=2027-01-01') && list.includes('/api/season/shows?y=2026-01-01'));
+});

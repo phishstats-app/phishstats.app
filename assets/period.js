@@ -39,7 +39,7 @@
   function cardFromSummary(row, firsts) {
     if (!row || !row.shows) return null;
     return {
-      shows: row.shows, songs: row.songs_per_show, avgMs: row.avg_ms, jams15: row.jams15,
+      shows: row.shows, songs: row.songs_per_show, avgMs: row.avg_ms, jams15: Number(row.jams15 || 0),
       segues: row.segues, music: row.music,
       longest: row.longest_ms
         ? { ms: row.longest_ms, song: row.longest_song, date: row.longest_date }
@@ -396,7 +396,7 @@
       ['Shows', n(st.shows)],
       ['Songs per show', st.songs.toFixed(1)],
       ['Average song length', st.avgMs ? mmss(st.avgMs) : '–'],
-      ['15+ minute songs per show', st.jams15.toFixed(1)],
+      ['15+ minute songs per show', st.avgMs ? st.jams15.toFixed(1) : '–'],
       ['Segues per show', st.segues.toFixed(1)],
       ['Music per show', st.music ? Math.round(st.music / 60000) + ' min' : '–'],
       ['Different songs', n(core.distinct_songs)],

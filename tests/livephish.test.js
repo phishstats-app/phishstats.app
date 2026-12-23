@@ -45,7 +45,7 @@ test('syncLivePhish resolves the link for shows that have one, stores tracks, an
   db.prepare("INSERT INTO bsky_setlist_posts (uri, showdate, set_label, position, song, posted_at) VALUES ('at://x/2', '2026-09-04', '1', 1, 'Oblivion', '2026-09-05T01:56:00.000Z')").run();
 
   const requested = [];
-  const fetchImpl = async (url, opts) => {
+  const fetchImpl = async (url) => {
     requested.push(url);
     if (url === 'https://livephi.sh/ph260905') return { ok: true, url: 'https://www.livephish.com/LP-2769.html', text: async () => PAGE };
     throw new Error('unexpected ' + url);

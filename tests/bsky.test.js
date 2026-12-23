@@ -45,6 +45,34 @@ test('parseFeed turns a night of posts into a timed setlist and ignores promo po
   assert.equal(dwd.is_set_closer, 0);
 });
 
+test('a feed page that starts mid-show does not delete that show\'s songs', async () => {
+  // The hourly sync reads back two days and stops at a page boundary, which can
+  // fall inside a show. That show's date header is then not in hand, so its
+  // songs do not parse, and until 2026-12 they were deleted as "no longer
+  // songs": 11 of 85 shows had lost most or all of their rows.
+  const db = initDb(':memory:');
+  const all = [
+    ['2026-12-31T00:55:00Z', '12/30/26 New York, NY'], ['2026-12-31T01:00:00Z', 'SET ONE: A'], ['2026-12-31T01:10:00Z', 'B'],
+    ['2027-01-02T00:55:00Z', '1/1/27 New York, NY'], ['2027-01-02T01:00:00Z', 'SET ONE: C'], ['2027-01-02T01:09:00Z', 'D'],
+  ].map(([t, text], i) => ({ post: { uri: 'u' + i, indexedAt: t, record: { text, createdAt: t } } })).reverse();
+  const feed = (items) => async () => ({ ok: true, json: async () => ({ feed: items }) });
+  const count = () => db.prepare('SELECT COUNT(*) AS n FROM bsky_setlist_posts').get().n;
+  await syncBsky(db, feed(all));
+  assert.equal(count(), 4);
+  await syncBsky(db, feed(all.slice(0, 5))); // the page now begins at 12/30's first song
+  assert.equal(count(), 4, 'both nights are still whole');
+  // A short promo that opens with a date is not a header (parseFeed agrees).
+  const promo = { post: { uri: 'promo', indexedAt: '2026-12-31T00:58:00Z', record: { text: '12/29/26 from MSG is now available for download', createdAt: '2026-12-31T00:58:00Z' } } };
+  await syncBsky(db, feed([...all.slice(0, 5), promo]));
+  assert.equal(count(), 4, 'nor does a promo post stand in for one');
+  await assert.rejects(syncBsky(db, feed(all), { since: new Date('nonsense') }), /not a date/);
+  // What the deletion is for still works: a post after a header that stops being a song.
+  const edited = all.slice(0, 5).map((f) => (f.post.uri === 'u5' ? { post: { ...f.post, record: { ...f.post.record, text: 'Tonight\'s show is now available. https://phish.com/x' } } } : f));
+  await syncBsky(db, feed(edited));
+  assert.equal(db.prepare("SELECT COUNT(*) AS n FROM bsky_setlist_posts WHERE uri = 'u5'").get().n, 0);
+  db.close();
+});
+
 test('parseFeed gives set closers and the final song no duration, since the next post spans a break', () => {
   const entries = parseFeed(DICKS);
   const wolfmans = entries[2], zero = entries[6], hood = entries[8];

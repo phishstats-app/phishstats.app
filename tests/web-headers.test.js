@@ -89,7 +89,7 @@ test('the page CSP names only the outside hosts the browser talks to, and closes
     const csp = res.headers.get('content-security-policy');
     assert.deepEqual(directive(csp, 'default-src'), new Set(["'self'"]));
     assert.deepEqual(directive(csp, 'connect-src'), new Set(["'self'",
-      'https://public.api.bsky.app', 'wss://jetstream2.us-east.bsky.network',
+      'https://public.api.bsky.app', 'https://api.bsky.app', 'wss://jetstream2.us-east.bsky.network',
       'https://api.open-meteo.com', 'https://geocoding-api.open-meteo.com']));
     assert.deepEqual(directive(csp, 'object-src'), new Set(["'none'"]));
     assert.deepEqual(directive(csp, 'base-uri'), new Set(["'none'"]));
