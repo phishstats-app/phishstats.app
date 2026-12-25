@@ -235,10 +235,18 @@
     try { return localStorage.getItem(CALLOUTS_KEY) === '1'; } catch (e) { return false; }
   }
 
+  // The season cards and the strip read the same rows. Within one render the
+  // same question is asked once; the next render asks again.
+  var asked = {};
+  function once(name, params) {
+    var key = name + JSON.stringify(params);
+    return asked[key] || (asked[key] = api(name, params));
+  }
+
   // The scheduled show whose date is "today" on its own venue clock, or null.
   // One request shared by the forecast and the status strip.
   function findTonight() {
-    return api('landing/scheduled', { d: localDate(null) }).then(function (rows) {
+    return once('landing/scheduled', { d: localDate(null) }).then(function (rows) {
       return rows.filter(function (s) {
         var tz = TZ ? TZ.venueTimeZone({ city: s.city, state: s.state, country: s.country }) : null;
         return s.showdate === showDay(tz);
@@ -359,8 +367,8 @@
       // The tour list is awaited with the rest so the tour card's title is
       // either a link or plain text once, never rewritten under the reader.
       // It is cached in app.js, so this costs one request per page load.
-      return Promise.all([api('season/shows', S), api('season/tops', S), review ? api('season/review', A) : null, review ? api('season/most-played', A) : null, P.loadTours().catch(function () { return null; }),
-        api('landing/scheduled', { d: localDate(null) }).catch(function () { return []; })]).then(function (r) {
+      return Promise.all([once('season/shows', S), once('season/tops', S), review ? api('season/review', A) : null, review ? api('season/most-played', A) : null, P.loadTours().catch(function () { return null; }),
+        once('landing/scheduled', { d: localDate(null) }).catch(function () { return []; })]).then(function (r) {
         var recent = r[0], tops = r[1], shows = recent.filter(function (s) { return s.showdate >= y0; });
         tourIndex = r[4];
         if (!shows.length) { el.innerHTML = ''; return; }
@@ -532,8 +540,8 @@
       return Promise.all([
         tonight ? soft(api('landing/run-shows', { v: tonight.venueid, d: tonight.showdate })) : null,
         tonight ? soft(api('landing/run-left', { v: tonight.venueid, d: tonight.showdate })) : null,
-        mode === 'tour' && validTour(st.tourname) ? soft(api('season/shows', { y: tourY })) : null,
-        mode === 'tour' && validTour(st.tourname) ? soft(api('season/tops', { y: tourY })) : null,
+        mode === 'tour' && validTour(st.tourname) ? soft(once('season/shows', { y: tourY })) : null,
+        mode === 'tour' && validTour(st.tourname) ? soft(once('season/tops', { y: tourY })) : null,
         mode === 'off' ? soft(P.loadCatalog()) : null
       ]).then(function (x) {
         var tourShows = (x[2] || []).filter(function (s) { return s.tourname === st.tourname; });
@@ -555,6 +563,7 @@
   }
 
   function renderLanding(container) {
+    asked = {};
     // "Lately" holds the latest show and the season, each still its own section.
     container.innerHTML = '<div id="landingNow"></div><div id="landingTonight"></div>' +
       '<div class="umbrella"><h2 class="umbrella-h">Lately</h2><div id="landingLatest"></div><div id="landingSeason"></div></div>' +
