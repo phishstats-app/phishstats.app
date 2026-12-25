@@ -16,9 +16,22 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { openDb } = require('../lib/web/db');
+const { STATEMENTS } = require('../lib/web/statements');
 const { seasonStats } = require('../assets/season-stats');
 
 const DB = path.join(__dirname, '..', 'data', 'phish.db');
+
+// The per-show rows for a whole year. No page asks for them (a year or an era
+// asks for period/summary), so the site has no such statement; this is the
+// tour's own SQL with the tour swapped for a year, so it cannot drift from it.
+function yearStats(year) {
+  const tour = STATEMENTS['period/stats'].tour;
+  assert.equal(tour.split('sh.tourid = :t').length, 3, 'the tour scope appears twice');
+  const conn = new DatabaseSync(DB, { readOnly: true });
+  const rows = conn.prepare(tour.split('sh.tourid = :t').join('sh.showyear = :y')).all({ y: year });
+  conn.close();
+  return rows;
+}
 
 // The landing page reaches a tour by filtering the year's shows by tourname;
 // a tour page reaches it by tourid. Resolving one to the other is the only
@@ -131,7 +144,7 @@ test('a year page reproduces the landing page\'s year card exactly', () => {
     db.run('season/tops', { params: { y: year + '-01-01' } }));
 
   const fromPeriod = seasonStats(
-    db.run('period/stats', { variant: 'year', params: { y: year } }),
+    yearStats(year),
     db.run('period/tops', { variant: 'year', params: { y: year } }));
 
   assert.ok(fromLanding.shows > 1, 'expected a real year');
@@ -148,7 +161,7 @@ test('an earlier year agrees too, where the season card never looks', () => {
     db.run('season/shows', { params: { y: '1994-01-01' } }).filter((s) => s.showdate < '1995-01-01'),
     db.run('season/tops', { params: { y: '1994-01-01' } }));
   const fromPeriod = seasonStats(
-    db.run('period/stats', { variant: 'year', params: { y: 1994 } }),
+    yearStats(1994),
     db.run('period/tops', { variant: 'year', params: { y: 1994 } }));
 
   assert.equal(fromLanding.shows, 125);
@@ -165,10 +178,8 @@ function summaryFor(db, variant, params) {
   return db.run('period/summary', { variant, params })[0];
 }
 
-function statsFor(db, variant, params) {
-  return seasonStats(
-    db.run('period/stats', { variant, params }),
-    db.run('period/tops', { variant, params }));
+function statsForYear(db, y) {
+  return seasonStats(yearStats(y), db.run('period/tops', { variant: 'year', params: { y } }));
 }
 
 test('period/summary reproduces seasonStats field by field', () => {
@@ -178,7 +189,7 @@ test('period/summary reproduces seasonStats field by field', () => {
   // Two years of very different shape: the busiest, and a lean modern one.
   for (const y of [1994, 2011, 2026]) {
     const sql = summaryFor(db, 'year', { y });
-    const js = statsFor(db, 'year', { y });
+    const js = statsForYear(db, y);
 
     assert.equal(sql.shows, js.shows, `${y} shows`);
     assert.equal(sql.songs_per_show, js.songs, `${y} songs per show`);
@@ -195,21 +206,6 @@ test('period/summary reproduces seasonStats field by field', () => {
     assert.equal(sql.longest_song, js.longest ? js.longest.longest_song : null, `${y} longest song`);
     assert.equal(sql.longest_date, js.longest ? js.longest.showdate : null, `${y} longest date`);
   }
-  db.close();
-});
-
-test('period/firsts lists versions that are genuinely the longest ever', () => {
-  if (!fs.existsSync(DB)) return;
-  const db = openDb(DB);
-  const rows = db.run('period/firsts', { variant: 'year', params: { y: 2011 } });
-  assert.ok(rows.length > 0);
-  assert.ok(rows.every((r) => r.rnk === 1), 'every row must be a rank-1 version');
-  assert.ok(rows.length <= 20, 'the list is capped');
-
-  // They are the same versions seasonStats calls "firsts".
-  const js = statsFor(db, 'year', { y: 2011 });
-  const names = new Set(js.firsts.map((f) => f.song + '|' + f.show_date));
-  for (const r of rows) assert.ok(names.has(r.song + '|' + r.show_date), `${r.song} not in firsts`);
   db.close();
 });
 
@@ -237,13 +233,13 @@ test('a tour sits inside the union of the years it touches', () => {
     const tourDates = db.run('period/stats', { variant: 'tour', params: { t: tour.tourid } })
       .map((r) => r.showdate);
     const union = new Set(years.flatMap((y) =>
-      db.run('period/stats', { variant: 'year', params: { y } }).map((r) => r.showdate)));
+      yearStats(y).map((r) => r.showdate)));
 
     assert.ok(tourDates.length > 1, `${name} should span more than one show`);
     for (const d of tourDates) assert.ok(union.has(d), `${name}: ${d} is in neither year`);
     // And it genuinely straddles: neither year alone contains it.
     for (const y of years) {
-      const inOne = new Set(db.run('period/stats', { variant: 'year', params: { y } }).map((r) => r.showdate));
+      const inOne = new Set(yearStats(y).map((r) => r.showdate));
       assert.ok(!tourDates.every((d) => inOne.has(d)), `${name} fits inside ${y} alone`);
     }
   }

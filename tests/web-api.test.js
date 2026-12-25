@@ -85,13 +85,13 @@ test('every endpoint answers a valid request with an array of rows', () => {
 
 test('a scope a statement does not have is a 400, not a 500', () => {
   // period/shows has no era form (an era page shows years, not 400 shows),
-  // and summary/firsts have no tour form. The URL is easy to construct, so it
+  // period/stats is a tour's alone, and summary has no tour form. The URL is easy to construct, so it
   // must be refused with a message rather than thrown into the catch-all.
   const db = fixtureHandle();
   for (const [name, query] of [
     ['period/shows', { era: '3.0' }],
     ['period/summary', { tour: '1' }],
-    ['period/firsts', { tour: '1' }],
+    ['period/stats', { era: '3.0' }],
   ]) {
     const res = call(db, name, query);
     assert.equal(res.status, 400, `${name} ${JSON.stringify(query)}`);

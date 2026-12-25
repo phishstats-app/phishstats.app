@@ -26,7 +26,10 @@
 //     late, and a retry that lands after Monday's backup must not take a
 //     server down to one. Such a server needs no slot until next week;
 //   - when the next run would still not fit afterwards, exit 2 so the
-//     workflow fails and GitHub sends mail.
+//     workflow fails and GitHub sends mail. Not when Sunday's slot will clear
+//     it: an extra pair taken a day before Monday's is still under seven days
+//     old on Thursday and Saturday, and is deleted on Sunday. Until 2026-12-24
+//     that was reported as a failure twice in such a week.
 // The output names backups by display name and date only: the run log of a
 // public repository is public, and resource ids stay out of it.
 const { spawnSync } = require('node:child_process');
@@ -37,6 +40,12 @@ const MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 // run. The Thursday slot (19:17 UTC) sees a newest of three days and six
 // hours; a Monday retry is covered until it runs three days late.
 const FRESH_MS = 3 * 24 * 60 * 60 * 1000;
+// The policy runs Mondays at 13:00 UTC, and the last slot counted on before it
+// is Sunday 13:17 UTC. The Monday 07:17 retry is not: GitHub has started it
+// after the backup.
+const RUN_DAY_UTC = 1;
+const RUN_HOUR_UTC = 13;
+const LAST_SLOT_BEFORE_MS = (23 * 60 + 43) * 60 * 1000;
 const HELD_STATES = new Set(['AVAILABLE', 'CREATING', 'REQUEST_RECEIVED']);
 
 // The server a scheduled backup belongs to: OCI names it "Auto-backup for
@@ -95,6 +104,15 @@ function plan(backups, { now, servers = 2 }) {
   return { deletions, notes, heldAfter, needed: heldAfter + Math.max(0, servers - fresh) };
 }
 
+// When Sunday's slot runs, for the policy run that follows `now`.
+function lastSlotAfter(now) {
+  const d = new Date(now);
+  d.setUTCHours(RUN_HOUR_UTC, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() + ((RUN_DAY_UTC - d.getUTCDay() + 7) % 7));
+  if (d.getTime() <= now) d.setUTCDate(d.getUTCDate() + 7);
+  return d.getTime() - LAST_SLOT_BEFORE_MS;
+}
+
 // OCI_CLI names the executable when `oci` is not one spawnSync can start
 // (on Windows the CLI is often a .bat shim; point this at oci.exe).
 function cli({ compartmentId, configFile, profile, run = spawnSync, bin = process.env.OCI_CLI || 'oci' }) {
@@ -143,7 +161,8 @@ function parseArgs(argv) {
 function main(argv, { client, now = Date.now(), out = console.log } = {}) {
   const opts = parseArgs(argv);
   const oci = client || cli(opts);
-  const { deletions, notes, heldAfter, needed } = plan(oci.list(), { now, servers: opts.servers });
+  const backups = oci.list();
+  const { deletions, notes, heldAfter, needed } = plan(backups, { now, servers: opts.servers });
   for (const n of notes) out(`note: ${n}`);
   for (const b of deletions) {
     out(`${opts.dryRun ? 'would delete' : 'deleting'}: ${label(b)}`);
@@ -152,13 +171,22 @@ function main(argv, { client, now = Date.now(), out = console.log } = {}) {
   if (!deletions.length) out('nothing to delete');
   out(`after rotation: ${heldAfter} held; the next run needs ${needed} of ${SLOTS}`);
   if (needed > SLOTS) {
+    const slot = lastSlotAfter(now);
+    if (now < slot) {
+      const later = plan(backups.filter((b) => !deletions.includes(b)), { now: slot, servers: opts.servers });
+      if (later.needed <= SLOTS) {
+        for (const b of later.deletions) out(`note: Sunday's run will delete: ${label(b)}`);
+        out(`not a failure: after Sunday's run the next run needs ${later.needed} of ${SLOTS}`);
+        return 0;
+      }
+    }
     out(`error: the next run will not fit (${needed}/${SLOTS}); delete a backup by hand before Monday 13:00 UTC`);
     return 2;
   }
   return 0;
 }
 
-module.exports = { serverOf, plan, cli, parseArgs, main, SLOTS };
+module.exports = { serverOf, plan, lastSlotAfter, cli, parseArgs, main, SLOTS };
 
 if (require.main === module) {
   try {

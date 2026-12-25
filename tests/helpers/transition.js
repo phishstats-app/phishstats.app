@@ -26,7 +26,6 @@ const ADDED_AFTER_TRANSITION = [
   'period/bustouts',
   'period/core',
   'period/debuts',
-  'period/firsts',
   'period/notables',
   'period/shows',
   'period/songs',

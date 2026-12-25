@@ -64,8 +64,8 @@
     // That is a real cost at era scale: era 1.0 is 816 top-five rows, 633
     // debuts and 519 bustouts, roughly 150 KB before gzip. The era statements
     // are warmed after every swap (lib/web/warm.js), so it is transfer, not
-    // query time, that a reader waits on. period/tops replaces period/firsts
-    // here, since the firsts are its #1 rows.
+    // query time, that a reader waits on. The all-time longest versions are
+    // period/tops' #1 rows, so they need no request of their own.
     var isEra = scope.kind === 'era';
     Promise.all([
       api('period/core', A),
@@ -102,8 +102,7 @@
     }).catch(function (e) { out.innerHTML = P.errorState(e); });
   }
 
-  // The all-time-longest versions among a year's top-five rows, longest first:
-  // the order period/firsts returns them in.
+  // The all-time-longest versions among a year's top-five rows, longest first.
   function firstsOf(tops) {
     return (tops || []).filter(function (t) { return t.rnk === 1; })
       .sort(function (a, b) { return b.ms - a.ms; });

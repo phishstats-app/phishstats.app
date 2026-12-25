@@ -13,7 +13,7 @@ const PERIOD = ['period/core', 'period/shows', 'period/stats', 'period/tops',
 test('every period statement has an endpoint, and vice versa', () => {
   // A statement with no endpoint is a 404 the page cannot explain, and the
   // parity tests call db.run directly so they cannot catch it - period/summary
-  // and period/firsts were both missing here while their SQL was fully tested.
+  // was once missing here while its SQL was fully tested.
   const { STATEMENTS } = require('../lib/web/statements');
   const statements = Object.keys(STATEMENTS).filter((n) => /^(period|year|eras?)\//.test(n));
   for (const n of statements) assert.ok(ENDPOINTS[n], `${n} has no endpoint`);
@@ -25,7 +25,6 @@ test('every period statement has an endpoint, and vice versa', () => {
 test('every period endpoint is registered', () => {
   for (const n of PERIOD) assert.ok(ENDPOINTS[n], `${n} is missing`);
   assert.ok(ENDPOINTS['period/summary']);
-  assert.ok(ENDPOINTS['period/firsts']);
 });
 
 test('a tour scope returns an array of rows', () => {
@@ -81,6 +80,7 @@ test('a tour that exists returns its real numbers', () => {
 test('a year scope returns rows for a year that has shows', () => {
   const db = webFixtureHandle();
   for (const n of PERIOD) {
+    if (n === 'period/stats') continue; // a tour's alone, by design
     const res = call(db, n, { year: '2026' });
     assert.equal(res.status, 200, `${n}: ${JSON.stringify(res.body)}`);
   }
@@ -154,7 +154,7 @@ test('year/untoured returns runs and singles, already grouped', () => {
 test('an era scope resolves its dates server-side', () => {
   const db = webFixtureHandle();
   for (const n of PERIOD) {
-    if (n === 'period/shows') continue; // no era variant, by design
+    if (n === 'period/shows' || n === 'period/stats') continue; // no era variant, by design
     assert.equal(call(db, n, { era: '3.0' }).status, 200, n);
   }
   assert.equal(call(db, 'period/core', { era: '4.0' }).status, 400, 'unknown era');

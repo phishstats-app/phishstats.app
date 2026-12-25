@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { serverOf, plan, cli, parseArgs, main } = require('../scripts/rotate-backups');
+const { serverOf, plan, lastSlotAfter, cli, parseArgs, main } = require('../scripts/rotate-backups');
 
 const DAY = 24 * 60 * 60 * 1000;
 // Sunday 2026-10-25 13:00 UTC, the workflow's slot before the 10-26 run.
@@ -102,6 +102,53 @@ test('a run that still will not fit fails the job', () => {
   assert.equal(code, 2);
   assert.deepEqual(removed, []);
   assert.match(lines.at(-1), /^error: the next run will not fit \(6\/5\)/);
+});
+
+// An extra pair taken the day before Monday's: 2026-12-20 and 12-21 replayed.
+const extraPair = () => [
+  auto('web-a', '2026-12-20'), auto('web-b', '2026-12-20'),
+  auto('web-a', '2026-12-21'), auto('web-b', '2026-12-21'),
+];
+test('an extra pair that Sunday\'s run will delete is not a failure on Thursday or Saturday', () => {
+  for (const t of ['2026-12-24T23:28:00Z', '2026-12-26T19:17:00Z', '2026-12-27T12:00:00Z']) {
+    const { code, removed, lines } = run(extraPair(), undefined, Date.parse(t));
+    assert.equal(code, 0, t);
+    assert.deepEqual(removed, [], 'still nothing under seven days old is deleted');
+    assert.ok(lines.includes('after rotation: 4 held; the next run needs 6 of 5'));
+    assert.equal(lines.filter((l) => l.startsWith("note: Sunday's run will delete: Auto-backup for web-")).length, 2);
+    assert.equal(lines.at(-1), "not a failure: after Sunday's run the next run needs 4 of 5");
+  }
+  const sunday = run(extraPair(), undefined, Date.parse('2026-12-27T13:17:00Z'));
+  assert.equal(sunday.code, 0);
+  assert.deepEqual(sunday.removed.sort(), ['backup-web-a-2026-12-20', 'backup-web-b-2026-12-20']);
+});
+
+test('what Sunday\'s run cannot clear still fails on Thursday', () => {
+  // Manual backups are never deleted, so no later run helps.
+  const { code, lines } = run([
+    auto('web-a', '2026-12-21'), auto('web-b', '2026-12-21'),
+    manual('web-a manual x', '2026-12-22'), manual('web-b manual y', '2026-12-22'),
+  ], undefined, Date.parse('2026-12-24T23:28:00Z'));
+  assert.equal(code, 2);
+  assert.match(lines.at(-1), /^error: the next run will not fit \(6\/5\)/);
+  // Nor does it help a pair that is still too young on Sunday.
+  const young = run([
+    auto('web-a', '2026-12-21'), auto('web-b', '2026-12-21'),
+    auto('web-a', '2026-12-22'), auto('web-b', '2026-12-22'),
+  ], undefined, Date.parse('2026-12-26T19:17:00Z'));
+  assert.equal(young.code, 2);
+});
+
+test('from Sunday\'s slot on, not fitting is a failure: no later run is counted on', () => {
+  const pair = [
+    auto('web-a', '2026-12-21'), auto('web-b', '2026-12-21'),
+    auto('web-a', '2026-12-22'), auto('web-b', '2026-12-22'),
+  ];
+  for (const t of ['2026-12-27T13:17:00Z', '2026-12-28T07:17:00Z']) assert.equal(run(pair, undefined, Date.parse(t)).code, 2, t);
+  const iso = (t) => new Date(lastSlotAfter(Date.parse(t))).toISOString();
+  assert.equal(iso('2026-12-24T23:28:00Z'), '2026-12-27T13:17:00.000Z');
+  assert.equal(iso('2026-12-28T12:59:00Z'), '2026-12-27T13:17:00.000Z');
+  assert.equal(iso('2026-12-28T13:00:00Z'), '2027-01-03T13:17:00.000Z');
 });
 
 test('a dry run deletes nothing and says what it would delete', () => {
