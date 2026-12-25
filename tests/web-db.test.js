@@ -97,16 +97,21 @@ test('an id list binds positionally and caches per list length', () => {
 // the whole process for 400 ms; several of the landing and era statements
 // cost that. The data changes only on a swap (reopen) or, on the LAN
 // instance, a few times a day, so answers are kept for a short while.
-test('rows are served from the cache until the TTL passes', async () => {
+// The clock is the test's own: with a real one and a 50 ms TTL, a busy machine
+// could spend the TTL opening the second connection.
+test('rows are served from the cache until the TTL passes', (t) => {
+  let now = 1_000_000;
+  t.mock.method(Date, 'now', () => now);
   const { file, dir } = makeDbFile(5);
-  const handle = openDb(file, { statements: STATEMENTS, cacheMs: 50 });
+  const handle = openDb(file, { statements: STATEMENTS, cacheMs: 1000 });
   try {
     assert.equal(handle.run('test/all').length, 5);
     const writer = new DatabaseSync(file);
     writer.prepare("INSERT INTO t (id, name) VALUES (6, 'row6')").run();
     writer.close();
+    now += 999;
     assert.equal(handle.run('test/all').length, 5, 'still the cached answer');
-    await new Promise((r) => setTimeout(r, 80));
+    now += 1;
     assert.equal(handle.run('test/all').length, 6, 'recomputed after the TTL');
   } finally {
     handle.close();
