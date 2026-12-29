@@ -114,6 +114,27 @@ test('pages, data, assets and 404s all say nosniff; pages also deny framing and 
   });
 });
 
+test('other sites cannot embed the answers or hold a window on a page, except the preview image', async () => {
+  const { PREVIEW_IMAGE } = require('../lib/web/csp');
+  await withServer(async (base) => {
+    for (const p of ['/song', '/', '/api/landing/latest', '/assets/app.css', '/robots.txt', '/nope', '/api/nope']) {
+      const res = await get(base, p);
+      assert.equal(res.headers.get('cross-origin-resource-policy'), 'same-origin', p);
+      assert.equal(res.headers.get('x-permitted-cross-domain-policies'), 'none', p);
+    }
+    for (const p of PAGES) assert.equal((await get(base, p)).headers.get('cross-origin-opener-policy'), 'same-origin', p);
+    assert.equal((await get(base, '/api/landing/latest')).headers.get('cross-origin-opener-policy'), null, 'documents only');
+
+    const html = await (await get(base, '/song')).text();
+    assert.ok(html.includes('content="https://phishstats.app' + PREVIEW_IMAGE + '"'), 'the exception is the image the preview tags name');
+    const image = await get(base, PREVIEW_IMAGE);
+    assert.equal(image.headers.get('cross-origin-resource-policy'), 'cross-origin');
+    const again = await fetch(base + PREVIEW_IMAGE, { headers: { 'If-None-Match': image.headers.get('etag') } });
+    assert.equal(again.status, 304);
+    assert.equal(again.headers.get('cross-origin-resource-policy'), 'cross-origin', 'a 304 must not take it back');
+  });
+});
+
 test('every WebSocket a page or asset opens is named in the CSP, with no wildcard host', () => {
   // The CSP used to allow wss://*.bsky.network. It now names the one Jetstream
   // instance in use, so a page pointed at another instance without the CSP

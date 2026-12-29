@@ -63,7 +63,7 @@ Environment variables the server and scripts read:
 | `PHISH_LOG_RETENTION_DAYS` | `1095` | Logs older than this are deleted at the end of a run. |
 | `PHISHNET_API_KEY` | (none) | The Phish.net key, if not in `scripts/apikey.js`. |
 
-The server sends a per-page `Content-Security-Policy` whose script source is `'self'` plus the hash of the page's one inline script, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and strong `ETag`s on every asset. A reverse proxy in front of it should terminate TLS and may repeat the cache and security headers; the CSP hash is the application's to set.
+The server sends a per-page `Content-Security-Policy` whose script source is `'self'` plus the hash of the page's one inline script, `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Resource-Policy`, and strong `ETag`s on every asset. A reverse proxy in front of it should terminate TLS and may repeat the cache and security headers; the CSP hash is the application's to set.
 
 ## Tests
 

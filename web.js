@@ -22,7 +22,7 @@ const { handleApi } = require('./lib/web/api');
 const { loadPages } = require('./lib/web/pages');
 const { readBuild, formatBuild } = require('./lib/web/build');
 const { serveAsset } = require('./lib/web/static');
-const { pageHeaders, COMMON_HEADERS } = require('./lib/web/csp');
+const { pageHeaders, COMMON_HEADERS, assetHeaders } = require('./lib/web/csp');
 const { UNTOURED_ID } = require('./lib/web/params');
 const { eraByName } = require('./lib/web/eras');
 const { createRateWatch, limitFrom } = require('./lib/web/ratewatch');
@@ -254,9 +254,9 @@ function createWebServer({ db, rootDir = __dirname, build = readBuild(rootDir), 
         // A browser holding the bytes asks with If-None-Match; a match is a
         // 304 with no body, and the headers it needs to keep holding them.
         if (asset.status === 200 && etagMatches(req.headers['if-none-match'], asset.headers.ETag)) {
-          return send(res, 304, { ETag: asset.headers.ETag, 'Cache-Control': asset.headers['Cache-Control'] }, undefined, method);
+          return send(res, 304, { ETag: asset.headers.ETag, 'Cache-Control': asset.headers['Cache-Control'], ...assetHeaders(pathname) }, undefined, method);
         }
-        return send(res, asset.status, asset.headers, asset.body, method);
+        return send(res, asset.status, { ...asset.headers, ...assetHeaders(pathname) }, asset.body, method);
       }
 
       if (pathname === '/robots.txt') {
