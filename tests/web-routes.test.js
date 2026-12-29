@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const path = require('node:path');
 const { createWebServer } = require('../web');
 const { webFixtureHandle } = require('./helpers/fixtures');
+const { listen } = require('./helpers/listen');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -16,7 +17,7 @@ const ROOT = path.join(__dirname, '..');
 async function withServer(body, setup = null) {
   const db = webFixtureHandle(setup);
   const server = createWebServer({ db, rootDir: ROOT });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     await body(base);
@@ -93,7 +94,7 @@ test('pages revalidate on every visit, so a deploy still shows up at once but un
 // The ETag of /song for a given build, from a fresh server.
 async function tagFor(db, build) {
   const server = createWebServer({ db, rootDir: ROOT, build });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server);
   try {
     const res = await fetch(`http://127.0.0.1:${server.address().port}/song`);
     return res.headers.get('etag');

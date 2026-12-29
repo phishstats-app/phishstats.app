@@ -26,10 +26,10 @@
   }
 
   function render(scope, out, core, venues, shows, songs, never, longest, debuts, tours) {
-    if (!core || !core.shows) { out.innerHTML = '<div class="state"><h1>Nothing here</h1><p>No Phish shows on record for this place.</p></div>'; return; }
+    if (!core || !core.shows) { out.innerHTML = '<div class="state" role="alert"><h1>Nothing here</h1><p>No Phish shows on record for this place.</p></div>'; return; }
     var isVenue = scope.kind === 'venue';
     var name = isVenue ? core.venue : core.city + (core.state ? ', ' + core.state : '');
-    document.title = name + ' · Phish Stats App';
+    P.pageTitle(name);
     P.crumbs(isVenue ? [{ text: core.city + (core.state ? ', ' + core.state : ''), href: P.cityPage(core.city, core.state) }, { text: core.venue }] : [{ text: name }]);
 
     // Favorites: songs that come out here at 1.5x their usual rate, over 3+ plays.

@@ -34,6 +34,24 @@ const STATEMENTS = {
   'test/random': 'SELECT id FROM t ORDER BY RANDOM() LIMIT 1',
 };
 
+test('a new show year is picked up without reopen(), as the LAN copy needs', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'phish-web-'));
+  const file = path.join(dir, 'years.db');
+  const writer = new DatabaseSync(file);
+  writer.exec('CREATE TABLE shows (showyear INTEGER, artist_name TEXT, exclude INTEGER)');
+  const add = writer.prepare("INSERT INTO shows VALUES (?, 'Phish', 0)");
+  add.run(2026);
+  const live = openDb(file, { statements: {}, cacheMs: 0 });
+  const kept = openDb(file, { statements: {}, cacheMs: 600_000 });
+  assert.deepEqual([...live.years()], [2026]);
+  assert.deepEqual([...kept.years()], [2026]);
+  add.run(2027);
+  assert.ok(live.years().has(2027), 'read again once the answer has expired');
+  assert.ok(!kept.years().has(2027), 'kept for as long as other answers are');
+  live.close(); kept.close(); writer.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('the cap is exactly 5000, matching Datasette max_returned_rows', () => {
   assert.equal(ROW_CAP, 5000);
 });

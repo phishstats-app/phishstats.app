@@ -1,6 +1,8 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { serverOf, plan, lastSlotAfter, cli, parseArgs, main } = require('../scripts/rotate-backups');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -149,6 +151,32 @@ test('from Sunday\'s slot on, not fitting is a failure: no later run is counted 
   assert.equal(iso('2026-12-24T23:28:00Z'), '2026-12-27T13:17:00.000Z');
   assert.equal(iso('2026-12-28T12:59:00Z'), '2026-12-27T13:17:00.000Z');
   assert.equal(iso('2026-12-28T13:00:00Z'), '2027-01-03T13:17:00.000Z');
+});
+
+// The script counts on Sunday's slot and on Thursday's distance from Monday's
+// backup; the slots themselves are set in the workflow.
+test('the workflow runs when the script expects it to', () => {
+  const root = path.join(__dirname, '..');
+  // The public repository has it at the root; the private tree under public/.
+  const file = ['.github', 'public/.github'].map((d) => path.join(root, d, 'workflows', 'backups.yml')).find((f) => fs.existsSync(f));
+  assert.ok(file, 'backups.yml is in the tree');
+  const crons = [...fs.readFileSync(file, 'utf8').matchAll(/^\s*- cron: '([^']+)'/gm)].map((m) => m[1]);
+  assert.ok(crons.length > 0, 'the workflow has a schedule');
+  // The week between two policy runs, Mondays at 13:00 UTC.
+  const from = Date.parse('2026-12-21T13:00:00Z'), next = from + 7 * DAY;
+  const slots = crons.map((cron) => {
+    const m = /^(\d+) (\d+) \* \* ([0-6])$/.exec(cron);
+    assert.ok(m, `a weekly slot at a fixed time: ${cron}`);
+    let t = Date.parse('2026-12-20T00:00:00Z') + Number(m[3]) * DAY + (Number(m[2]) * 60 + Number(m[1])) * 60000;
+    if (t < from) t += 7 * DAY;
+    return t;
+  }).sort((a, b) => a - b);
+  const iso = (t) => new Date(t).toISOString();
+  // Monday's own retry is not counted on: GitHub has started it after the backup.
+  const counted = slots.filter((t) => new Date(t).getUTCDay() !== 1);
+  assert.equal(iso(counted.at(-1)), iso(lastSlotAfter(from)), 'the last slot before the run');
+  assert.ok(slots[0] - from > 3 * DAY, `the first slot is over three days after the backup, or it keeps both: ${iso(slots[0])}`);
+  assert.ok(slots.at(-1) < next);
 });
 
 test('a dry run deletes nothing and says what it would delete', () => {

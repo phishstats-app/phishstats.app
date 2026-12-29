@@ -236,7 +236,8 @@
   }
 
   // The season cards and the strip read the same rows. Within one render the
-  // same question is asked once; the next render asks again.
+  // same question is asked once; the next render asks again. Callers get the
+  // same row arrays, so copy before sorting or changing them.
   var asked = {};
   function once(name, params) {
     var key = name + JSON.stringify(params);

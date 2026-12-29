@@ -8,6 +8,7 @@ const { createWebServer } = require('../web');
 const { handleApi } = require('../lib/web/api');
 const { OWN_ARTISTS } = require('../lib/web/statements');
 const { webFixtureHandle } = require('./helpers/fixtures');
+const { listen } = require('./helpers/listen');
 
 const ROOT = path.join(__dirname, '..');
 const call = (db, name, query = {}) => handleApi({ pathname: '/api/' + name, query }, db);
@@ -15,7 +16,7 @@ const call = (db, name, query = {}) => handleApi({ pathname: '/api/' + name, que
 async function withServer(body) {
   const db = webFixtureHandle();
   const server = createWebServer({ db, rootDir: ROOT });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server);
   try {
     await body(`http://127.0.0.1:${server.address().port}`);
   } finally {

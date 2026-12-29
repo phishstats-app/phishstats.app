@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15121c">
 <title>Era · Phish Stats App</title>
+{% include "_meta.html" %}
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/icon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
@@ -39,7 +40,7 @@
     <div class="search-hint"><span>Phish shows only, official stats</span><span></span></div>
   </form>
 
-  <main id="out" aria-live="polite"></main>
+  <main id="out"></main>
 
   <p class="foot-note">{% include "_compliance.html" %}</p>
 </div>

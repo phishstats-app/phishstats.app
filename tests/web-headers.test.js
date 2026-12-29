@@ -10,13 +10,14 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const { createWebServer } = require('../web');
 const { webFixtureHandle } = require('./helpers/fixtures');
+const { listen } = require('./helpers/listen');
 
 const ROOT = path.join(__dirname, '..');
 
 async function withServer(body) {
   const db = webFixtureHandle();
   const server = createWebServer({ db, rootDir: ROOT });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     await body(base);

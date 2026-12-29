@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15121c">
 <title>Show · Phish Stats App</title>
+{% include "_meta.html" %}
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/icon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
@@ -88,7 +89,7 @@
     <div class="search-hint"><span>Phish shows only, official stats</span><span></span></div>
   </form>
 
-  <main id="out" aria-live="polite"></main>
+  <main id="out"></main>
 
   <p class="foot-note">
     {% include "_compliance.html" %}
@@ -99,6 +100,7 @@
 
 <script src="/assets/app.js"></script>
 <script src="/assets/length-notable.js?v=dev"></script>
+<script src="/assets/setlist-text.js"></script>
 <script>
 (function () {
   'use strict';
@@ -164,6 +166,13 @@
           '</li>';
       }).join('') +
       '</ol></section>';
+  }
+
+  // A note's HTML as plain text, for the copied setlist.
+  function plainNote(html) {
+    var t = document.createElement('template');
+    t.innerHTML = P.safeNote(String(html || '').replace(/<br\s*\/?>|<\/p>/gi, '\n'));
+    return t.content.textContent;
   }
 
   function segName(label) { return label === 'e' ? 'Encore' : /^e\d/.test(label) ? 'Encore ' + label.slice(1) : 'Set ' + label; }
@@ -269,8 +278,8 @@
   }
 
   function render(core, rows, starts, history) {
-    if (!core) { out.innerHTML = '<div class="state"><h1>No Phish show on ' + esc(longDate(DATE)) + '</h1><p>Try the date search for the nearest one.</p></div>'; return; }
-    document.title = fmtDate(core.showdate) + ' ' + core.venue + ' · Phish Stats App';
+    if (!core) { out.innerHTML = '<div class="state" role="alert"><h1>No Phish show on ' + esc(longDate(DATE)) + '</h1><p>Try the date search for the nearest one.</p></div>'; return; }
+    P.pageTitle(fmtDate(core.showdate) + ' ' + core.venue);
     P.crumbs([{ text: core.city + (core.state ? ', ' + core.state : ''), href: P.cityPage(core.city, core.state) }, { text: core.venue, href: P.venuePage(core.venueid) }, { text: fmtDate(core.showdate) }]);
     var items = notables(core, rows);
     var startBy = {}; starts.forEach(function (s) { startBy[s.set_label] = s.set_started_local; });
@@ -292,7 +301,8 @@
           ' · Phish’s ' + P.ordinal(core.venue_nth) + ' show here · show #' + n(core.show_nth) + ' overall</div>' +
         '<div class="links"><a href="' + esc(core.permalink) + '" target="_blank" rel="noopener">phish.net setlist</a>' +
           (core.phishin_tracks ? '<a href="https://phish.in/' + esc(core.showdate) + '" target="_blank" rel="noopener">listen on phish.in</a>' : '') +
-          (P.livePhishUrl(core.showdate, core.livephish_url) ? '<a href="' + esc(P.livePhishUrl(core.showdate, core.livephish_url)) + '" target="_blank" rel="noopener">official on LivePhish</a>' : '') + P.shareHtml() + '</div>' +
+          (P.livePhishUrl(core.showdate, core.livephish_url) ? '<a href="' + esc(P.livePhishUrl(core.showdate, core.livephish_url)) + '" target="_blank" rel="noopener">official on LivePhish</a>' : '') + P.shareHtml() +
+          (rows.length ? '<button type="button" class="share js-copy" aria-live="polite" data-copy="' + esc(P.setlistText(core, rows, { date: P.fullDate(core.showdate), plain: plainNote })) + '">Copy setlist</button>' : '') + '</div>' +
       '</header>' +
 
       '<div class="lead">' +

@@ -126,6 +126,16 @@ test('Copy link copies the page address with its query and without its anchor, t
   assert.equal(h.copied.length, 1);
 });
 
+test('Copy setlist copies the text it carries, on a phone too', async () => {
+  const h = shareHarness({ coarse: true, share: () => Promise.resolve() });
+  const btn = { ...h.btn, textContent: 'Copy setlist', attrs: { 'data-copy': 'Set 1: Ghost > Wilson' } };
+  h.onClick()({ target: { closest: (sel) => (sel === 'button.js-copy' ? btn : null) } });
+  await new Promise((r) => setImmediate(r));
+  assert.deepEqual(h.copied, ['Set 1: Ghost > Wilson']);
+  assert.deepEqual(h.shared, []);
+  assert.equal(btn.textContent, 'Copied');
+});
+
 test('on a phone the button opens the share sheet, and closing it copies nothing', async () => {
   const cancel = () => Promise.reject(Object.assign(new Error('cancelled'), { name: 'AbortError' }));
   const h = shareHarness({ coarse: true, share: cancel });

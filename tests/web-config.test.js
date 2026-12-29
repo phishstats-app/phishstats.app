@@ -16,6 +16,7 @@ const { DatabaseSync } = require('node:sqlite');
 const { createWebServer, serverConfig } = require('../web');
 const { openDb } = require('../lib/web/db');
 const { webFixtureHandle } = require('./helpers/fixtures');
+const { listen } = require('./helpers/listen');
 
 test('the default is loopback only', () => {
   const c = serverConfig({});
@@ -52,7 +53,7 @@ test('PHISH_CACHE_MS sets how long an answer is kept; the default is a minute', 
 test('the server really binds the configured host', async () => {
   const db = webFixtureHandle();
   const server = createWebServer({ db, rootDir: path.join(__dirname, '..') });
-  await new Promise((resolve) => server.listen(0, '0.0.0.0', resolve));
+  await listen(server, '0.0.0.0');
   const { port, address } = server.address();
   assert.equal(address, '0.0.0.0');
   // Bound to every interface, so loopback still answers.

@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#15121c">
 <title>Phish Stats App</title>
+{% include "_meta.html" %}
 <link rel="icon" href="/assets/icon.svg" type="image/svg+xml">
 <link rel="icon" href="/assets/icon-32.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="/assets/apple-touch-icon.png">
@@ -31,7 +32,7 @@
 
   <section class="live" id="live" hidden aria-live="polite"></section>
 
-  <main id="out" aria-live="polite"></main>
+  <main id="out"></main>
 
   <p class="foot-note">
     {% include "_compliance.html" %}
@@ -61,14 +62,20 @@
 
   // ---- catalog + unified search (songs, venues, cities, dates) ------------
   var songs = [], byId = {};
-  var listReady = P.loadCatalog().then(function (c) {
-    songs = c.songs; byId = c.songById; venues = c.venues; venueById = c.venueById;
-    return c;
-  }).catch(function (e) { showError(e); });
+  // Asked for at once, unlike on the other pages: tonight's notes, the opened
+  // song and the day's picks all need it. After a failure the next call tries
+  // again (P.loadCatalog), so nothing here holds on to the first answer.
+  function catalog() {
+    return P.loadCatalog().then(function (c) {
+      if (songs !== c.songs) { songs = c.songs; byId = c.songById; venues = c.venues; venueById = c.venueById; keyToSong = null; }
+      return c;
+    });
+  }
+  catalog().catch(function () {});
 
   // Songs load in place; a venue, city, or date goes to its own page.
   P.mountSearch({ input: q, suggest: suggest, clear: clearBtn, onPick: function (it) {
-    if (it.kind === 'song') { choose(it.id); return true; }
+    if (it.kind === 'song') { catalog().then(function () { choose(it.id); }).catch(showError); return true; }
     return false;
   } });
 
@@ -220,7 +227,7 @@
     return keyToSong[bskyKey(name)] || null;
   }
   function loadLiveFacts(entries) {
-    return listReady.then(function () {
+    return catalog().then(function () {
       var ids = []; entries.forEach(function (e) { var s = catalogSong(e.song); if (s && ids.indexOf(s.id) < 0) ids.push(s.id); });
       var key = ids.join(',');
       if (!ids.length || key === liveFacts.key) return;
@@ -583,6 +590,7 @@
   // ---- states --------------------------------------------------------------
   var landingDay = null, landingAt = 0;   // this device's day; abroad the venue's turns later, hence the age too
   function showEmpty() {
+    document.title = 'Phish Stats App';
     landingDay = P.showDay ? P.showDay() : null; landingAt = Date.now();
     out.innerHTML = '<div id="landing"></div>';
     // The status strip, show-day forecast, latest show, season and "today in
@@ -594,7 +602,7 @@
     out.innerHTML = '<div class="state"><h1>' + esc(name) + '</h1><p>Pulling the history…</p></div>';
   }
   function showError(e) {
-    out.innerHTML = '<div class="state"><h1>Couldn’t load that</h1><p>The site didn’t answer. Give it a moment, then try again.</p><div class="err">' + esc(e && e.message || e) + '</div></div>';
+    out.innerHTML = '<div class="state" role="alert"><h1>Couldn’t load that</h1><p>The site didn’t answer. Give it a moment, then try again.</p><div class="err">' + esc(e && e.message || e) + '</div></div>';
   }
 
   // ---- significance --------------------------------------------------------
@@ -658,12 +666,13 @@
   function load(id) {
     var s = byId[id];
     showLoading(s ? s.name : '');
+    if (s) document.title = s.name + ' · Phish Stats App';
     var byYear = showsByYear ? Promise.resolve(showsByYear) : api('song/shows-by-year').then(function (r) { showsByYear = r; return r; });
     var venueList = venues ? Promise.resolve(venues) : api('catalog/venues').then(function (r) {
       venues = r; r.forEach(function (v) { venueById[v.venueid] = v; }); return r;
     });
     Promise.all([api('song/core', { id: id }), api('song/history', { id: id }), api('song/segues', { id: id }), byYear, venueList])
-      .then(function (res) { lastRender = res; render(res[0][0], res[1], res[2], res[3]); })
+      .then(function (res) { lastRender = res; render(res[0][0], res[1], res[2], res[3]); if (res[0][0]) P.pageTitle(res[0][0].song); })
       .catch(showError);
   }
 
@@ -1010,10 +1019,10 @@
   showEmpty();
   if (initial) {
     q.value = initial; clearBtn.hidden = false;
-    listReady.then(function () {
+    catalog().then(function () {
       var hit = songs.filter(function (s) { return s.key === initial.toLowerCase(); })[0] || songs.filter(function (s) { return bskyKey(s.name) === bskyKey(initial); })[0];
       if (hit) { currentId = hit.id; q.value = hit.name; load(hit.id); renderLive(); }
-    });
+    }).catch(showError);
   } else {
     q.focus();
   }

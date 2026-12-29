@@ -16,6 +16,7 @@ const { readBuild, formatBuild } = require('../lib/web/build');
 const { loadPages } = require('../lib/web/pages');
 const { createWebServer } = require('../web');
 const { webFixtureHandle } = require('./helpers/fixtures');
+const { listen } = require('./helpers/listen');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -119,7 +120,7 @@ test('/api/version reports the same build, uncached', async () => {
   const db = webFixtureHandle();
   const build = { commit: 'abc1234', dirty: false, deployedAt: '2026-09-13T18:02:11Z', assets: 'deadbeef', source: 'build.json' };
   const server = createWebServer({ db, rootDir: ROOT, build });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     const res = await fetch(base + '/api/version');

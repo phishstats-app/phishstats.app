@@ -10,13 +10,19 @@
   // statement and its parameters, never the SQL - so the Phish-only filter
   // lives in lib/web/statements.js now, not here.
 
+  // A request that has not finished by now is given up, so a page on a dead
+  // connection says so. Long, because a full venue's network is slow, not dead.
+  var API_TIMEOUT_MS = 30000;
   function api(name, params) {
     var u = new URL('/api/' + name, location.origin);
     Object.keys(params || {}).forEach(function (k) { u.searchParams.set(k, params[k]); });
     // no-cache: always revalidate (the server answers 304 when nothing
     // changed). Also overrides answers still held from when the API sent
     // max-age=3600, which kept a night's LivePhish times away for an hour.
-    return fetch(u, { cache: 'no-cache' }).then(function (r) {
+    var stop = typeof AbortController === 'function' ? new AbortController() : null;
+    var timedOut = false;
+    var timer = stop && setTimeout(function () { timedOut = true; stop.abort(); }, API_TIMEOUT_MS);
+    return fetch(u, stop ? { cache: 'no-cache', signal: stop.signal } : { cache: 'no-cache' }).then(function (r) {
       if (!r.ok) return r.text().then(function (t) {
         var detail = t;
         // Endpoints answer failures as { "error": "..." }; show that rather
@@ -25,9 +31,24 @@
         throw new Error('HTTP ' + r.status + ': ' + String(detail).slice(0, 200));
       });
       return r.json();
+    }).then(function (v) { clearTimeout(timer); return v; }, function (e) {
+      clearTimeout(timer);
+      throw timedOut ? new Error('No answer after ' + API_TIMEOUT_MS / 1000 + ' seconds') : e;
     });
   }
 
+  // One shared request that is kept once it succeeds and forgotten if it
+  // fails, so one dropped connection does not last until the page is reloaded.
+  function keepIfOk(load) {
+    var kept = null;
+    return function () {
+      if (!kept) {
+        var mine = kept = load();
+        mine.catch(function () { if (kept === mine) kept = null; });
+      }
+      return kept;
+    };
+  }
 
   // ---- formatting ------------------------------------------------------------
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
@@ -102,10 +123,8 @@
   }
 
   // ---- catalog (songs, venues, cities) for search boxes ----------------------
-  var catalogPromise = null;
-  function loadCatalog() {
-    if (catalogPromise) return catalogPromise;
-    catalogPromise = Promise.all([
+  var loadCatalog = keepIfOk(function () {
+    return Promise.all([
       api('catalog/songs'),
       api('catalog/venues'),
     ]).then(function (res) {
@@ -130,21 +149,27 @@
       var venueById = {}; venues.forEach(function (v) { venueById[v.venueid] = v; });
       return { songs: songs, venues: venues, cities: cities, songById: byId, venueById: venueById };
     });
-    return catalogPromise;
-  }
+  });
 
   // The tour list, loaded only by pages that link a tour name to its page.
   // Kept out of loadCatalog() so the song page does not pay for it.
-  var toursPromise = null;
-  function loadTours() {
-    if (toursPromise) return toursPromise;
-    toursPromise = api('catalog/tours').then(function (rows) {
+  var loadTours = keepIfOk(function () {
+    return api('catalog/tours').then(function (rows) {
       var byName = {};
       rows.forEach(function (t) { byName[t.tourname] = t; });
       return { list: rows, byName: byName };
     });
-    return toursPromise;
-  }
+  });
+
+  // The years with shows, so typing "1997" offers that year's page and a
+  // hiatus year (2006) offers nothing. 39 rows.
+  var loadYears = keepIfOk(function () {
+    return api('song/shows-by-year').then(function (rows) {
+      var years = {};
+      rows.forEach(function (r) { years[r.year] = r.n; });
+      return years;
+    });
+  });
 
   // A tour's name as a link when we know its id, plain text when we do not.
   // "Not Part of a Tour" never resolves: it is a bucket, not a tour.
@@ -165,15 +190,27 @@
 
   // Unified typeahead over songs, venues, cities and dates. `onPick(item)`
   // may return false to fall through to the default navigation.
+  //
+  // The lists it matches on (45 KB) are fetched when the box is first used,
+  // not when the page opens: most visits never search. A failed fetch is
+  // tried again at the next keystroke.
   function mountSearch(opts) {
     var input = opts.input, suggest = opts.suggest, clearBtn = opts.clear;
-    var current = [], active = -1, cat = null, years = {};
-    var ready = loadCatalog().then(function (c) { cat = c; if (opts.onCatalog) opts.onCatalog(c); return c; });
-    // The years with shows, so typing "1997" offers that year's page and a
-    // hiatus year (2006) offers nothing. 39 rows; a failure only loses that.
-    api('song/shows-by-year').then(function (rows) {
-      rows.forEach(function (r) { years[r.year] = r.n; });
-    }).catch(function () {});
+    var current = [], active = -1, cat = null, years = {}, asked = 0;
+    function prepare() {
+      return Promise.all([
+        loadCatalog().then(function (c) { cat = c; }),
+        // Without the years only the year suggestion is lost.
+        loadYears().then(function (y) { years = y; }).catch(function () {}),
+      ]);
+    }
+    // The combobox pattern: focus stays in the box, and the list and its
+    // highlighted row are named to a screen reader from there.
+    input.setAttribute('role', 'combobox');
+    input.setAttribute('aria-autocomplete', 'list');
+    input.setAttribute('aria-controls', suggest.id);
+    input.setAttribute('aria-expanded', 'false');
+    suggest.setAttribute('aria-label', 'Suggestions');
 
     function match(term) {
       var t = term.trim().toLowerCase(), c = t.replace(/[^a-z0-9]/g, '');
@@ -181,7 +218,7 @@
       var d = parseDate(term);
       if (d) out.push({ kind: 'show', name: fullDate(d), date: d, meta: 'show' });
       if (/^\d{4}$/.test(t) && years[t]) out.push({ kind: 'year', name: t, year: t, meta: 'year · ' + n(years[t]) + ' shows' });
-      if (!c) return out;
+      if (!c || !cat) return out;
       var byPlays = function (a, b) { return (b.plays || b.shows || 0) - (a.plays || a.shows || 0); };
       var starts = [], words = [], contains = [];
       cat.songs.forEach(function (s) {
@@ -206,22 +243,51 @@
       return it.meta || '';
     }
     function render(list, term) {
-      current = list; active = -1;
-      if (!list.length) { suggest.hidden = true; suggest.innerHTML = ''; return; }
+      current = list; setActive(-1);
+      if (!list.length) { suggest.innerHTML = ''; close(); return; }
       var re = new RegExp('(' + term.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'i');
       suggest.innerHTML = list.map(function (it, i) {
-        return '<button type="button" role="option" data-i="' + i + '"><span class="s-name">' + esc(it.name).replace(re, '<em>$1</em>') + '</span><span class="s-meta">' + meta(it, term) + '</span></button>';
+        return '<button type="button" role="option" tabindex="-1" aria-selected="false" id="' + suggest.id + '-' + i + '" data-i="' + i + '"><span class="s-name">' + esc(it.name).replace(re, '<em>$1</em>') + '</span><span class="s-meta">' + meta(it, term) + '</span></button>';
       }).join('');
-      suggest.hidden = false;
+      open();
+    }
+    function open() { suggest.hidden = false; input.setAttribute('aria-expanded', 'true'); }
+    function close() { suggest.hidden = true; setActive(-1); input.setAttribute('aria-expanded', 'false'); }
+    function note(text) {
+      current = []; setActive(-1);
+      suggest.innerHTML = '<div class="s-note" role="option" aria-disabled="true" aria-selected="false">' + esc(text) + '</div>';
+      open();
+    }
+    // Suggestions for what is typed now. A full date needs no list, so it is
+    // offered at once; anything else says it is loading until the lists arrive.
+    // Resolves true when the list on screen is the finished one.
+    function refresh() {
+      var mine = ++asked, term = input.value;
+      if (!cat && term.trim()) {
+        var early = match(term);
+        if (early.length) render(early, term); else note('Loading the search list…');
+      }
+      return prepare().then(function () {
+        if (mine !== asked) return false;
+        render(match(input.value), input.value);
+        return true;
+      }, function () {
+        if (mine === asked && !current.length && input.value.trim()) note('Search didn’t load. Type again to retry.');
+        return false;
+      });
     }
     function setActive(i) {
       var items = suggest.querySelectorAll('button');
-      items.forEach(function (b) { b.classList.remove('active'); });
+      items.forEach(function (b) { b.classList.remove('active'); b.setAttribute('aria-selected', 'false'); });
       active = i;
-      if (i >= 0 && items[i]) { items[i].classList.add('active'); items[i].scrollIntoView({ block: 'nearest' }); }
+      if (i >= 0 && items[i]) {
+        items[i].classList.add('active'); items[i].setAttribute('aria-selected', 'true'); items[i].scrollIntoView({ block: 'nearest' });
+        input.setAttribute('aria-activedescendant', items[i].id);
+      } else input.removeAttribute('aria-activedescendant');
     }
     function go(it) {
-      suggest.hidden = true;
+      asked++;   // an answer still on its way must not reopen the list
+      close();
       if (opts.onPick && opts.onPick(it) !== false) return;
       if (it.kind === 'song') location.href = songPage(it.name);
       else if (it.kind === 'venue') location.href = venuePage(it.venueid);
@@ -229,23 +295,26 @@
       else if (it.kind === 'show') location.href = showPage(it.date);
       else if (it.kind === 'year') location.href = '/year/' + it.year;
     }
-    input.addEventListener('input', function () { if (clearBtn) clearBtn.hidden = !input.value; ready.then(function () { render(match(input.value), input.value); }); });
+    input.addEventListener('input', function () { if (clearBtn) clearBtn.hidden = !input.value; refresh(); });
     input.addEventListener('keydown', function (e) {
       if (suggest.hidden) return;
+      if (e.key === 'Escape') { close(); return; }
+      if (!current.length) return;
       if (e.key === 'ArrowDown') { e.preventDefault(); setActive(Math.min(active + 1, current.length - 1)); }
       else if (e.key === 'ArrowUp') { e.preventDefault(); setActive(Math.max(active - 1, 0)); }
-      else if (e.key === 'Escape') { suggest.hidden = true; }
     });
     input.form && input.form.addEventListener('submit', function (e) {
       e.preventDefault();
       var pick = active >= 0 ? current[active] : current[0];
-      if (pick) go(pick);
+      if (pick) { go(pick); return; }
+      // Enter before the lists arrived: take the best match once they do.
+      if (!cat && input.value.trim()) refresh().then(function (done) { if (done && current[0]) go(current[0]); });
     });
     suggest.addEventListener('click', function (e) { var b = e.target.closest('button'); if (b) go(current[Number(b.dataset.i)]); });
-    if (clearBtn) clearBtn.addEventListener('click', function () { input.value = ''; clearBtn.hidden = true; suggest.hidden = true; input.focus(); });
-    document.addEventListener('click', function (e) { if (!e.target.closest('.search-row')) suggest.hidden = true; });
-    input.addEventListener('focus', function () { if (input.value) ready.then(function () { render(match(input.value), input.value); }); });
-    return { ready: ready, go: go };
+    if (clearBtn) clearBtn.addEventListener('click', function () { input.value = ''; clearBtn.hidden = true; asked++; close(); input.focus(); });
+    document.addEventListener('click', function (e) { if (!e.target.closest('.search-row')) close(); });
+    input.addEventListener('focus', function () { if (input.value) refresh(); else prepare().catch(function () {}); });
+    return { go: go };
   }
 
   // ---- shared UI fragments ---------------------------------------------------
@@ -279,7 +348,7 @@
     el.innerHTML = parts.join('');
   }
   function errorState(e, title) {
-    return '<div class="state"><h1>' + esc(title || 'Couldn’t load that') + '</h1><p>The site couldn’t reach its data. Try again in a moment.</p><div class="err">' + esc(e && e.message || e) + '</div></div>';
+    return '<div class="state" role="alert"><h1>' + esc(title || 'Couldn’t load that') + '</h1><p>The site couldn’t reach its data. Try again in a moment.</p><div class="err">' + esc(e && e.message || e) + '</div></div>';
   }
   // Bustout tiers follow common phish.net usage.
   function gapBadge(gap, lastPlayed, latest) {
@@ -292,6 +361,23 @@
     if (gap >= 100) return { cls: 'hot', text: 'Major bustout', sub: since };
     if (gap >= 50) return { cls: 'hot', text: 'Bustout', sub: since };
     return { cls: 'gold', text: 'Overdue', sub: since };
+  }
+
+  // What a screen reader hears when a page has drawn itself: one line, not the
+  // whole page. The line is an empty live region put in place at load, since
+  // one added together with its text is not read out.
+  var status = null;
+  if (document.body) {
+    status = document.createElement('p');
+    status.className = 'sr-only';
+    status.setAttribute('role', 'status');
+    document.body.appendChild(status);
+  }
+  function announce(text) { if (status) status.textContent = text; }
+  // The tab's title, and the same words announced.
+  function pageTitle(name) {
+    document.title = name + ' · Phish Stats App';
+    announce(name + ' loaded');
   }
 
   // The search bar sticks to the top of the viewport, so a jump to an anchor
@@ -331,6 +417,6 @@
     api: api, esc: esc, n: n, pct: pct, yearOf: yearOf, fmtDate: fmtDate, longDate: longDate, fullDate: fullDate, shortMonth: shortMonth,
     yearsBetween: yearsBetween, mmss: mmss, hmmss: hmmss, approxMin: approxMin, ordinal: ordinal, songUrl: songUrl, songPage: songPage, livePhishUrl: livePhishUrl, showPage: showPage,
     venuePage: venuePage, cityPage: cityPage, citySlug: citySlug, recTag: recTag, isCover: isCover, slotName: slotName, safeNote: safeNote, songKey: songKey,
-    loadCatalog: loadCatalog, loadTours: loadTours, tourLink: tourLink, parseDate: parseDate, mountSearch: mountSearch, badgesHtml: badgesHtml, shareHtml: shareHtml, stat: stat, errorState: errorState, gapBadge: gapBadge, crumbs: crumbs,
+    loadCatalog: loadCatalog, loadTours: loadTours, tourLink: tourLink, parseDate: parseDate, mountSearch: mountSearch, badgesHtml: badgesHtml, shareHtml: shareHtml, stat: stat, errorState: errorState, gapBadge: gapBadge, crumbs: crumbs, announce: announce, pageTitle: pageTitle,
   };
 })();

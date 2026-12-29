@@ -11,6 +11,8 @@
 //    writes it). On a phone it opens the system share sheet; elsewhere it
 //    copies the page's address and says "Copied" for a moment. The address
 //    keeps the query (/song?song=...) and drops any #anchor.
+// 4. Any button.js-copy copies the text in its data-copy (a show page's "Copy
+//    setlist") and says "Copied" the same way.
 (function () {
   function decode(encoded) {
     try { return atob(encoded).split('').reverse().join(''); } catch (e) { return null; }
@@ -72,6 +74,11 @@
     btn._shareTimer = setTimeout(function () { btn.textContent = label; }, 2000);
   }
   document.addEventListener('click', function (e) {
+    var copy = e.target && e.target.closest ? e.target.closest('button.js-copy') : null;
+    if (copy) {
+      copyText(copy.getAttribute('data-copy') || '').then(function () { say(copy, 'Copied'); }, function () { say(copy, 'Couldn’t copy'); });
+      return;
+    }
     var btn = e.target && e.target.closest ? e.target.closest('button.js-share') : null;
     if (!btn) return;
     var url = pageUrl();

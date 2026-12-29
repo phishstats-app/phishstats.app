@@ -8,6 +8,7 @@ const path = require('node:path');
 const { createRateWatch, clientAddress, isPublic, classOf, limitFrom, DEFAULT_LIMIT } = require('../lib/web/ratewatch');
 const { createWebServer, serverConfig } = require('../web');
 const { webFixtureHandle } = require('./helpers/fixtures');
+const { listen } = require('./helpers/listen');
 
 const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 26_7_2 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148';
 const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0 Safari/537.36';
@@ -158,7 +159,7 @@ test('the server tells the watch of every request and answers exactly as before'
   const seen = [];
   const watch = { note: (req) => { seen.push(req.url); if (req.url === '/about') throw new Error('a watch that throws'); } };
   const server = createWebServer({ db, rootDir: path.join(__dirname, '..'), watch });
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  await listen(server);
   const base = `http://127.0.0.1:${server.address().port}`;
   try {
     assert.equal((await fetch(base + '/api/version')).status, 200);
