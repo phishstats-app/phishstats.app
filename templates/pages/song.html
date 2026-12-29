@@ -590,7 +590,8 @@
   // ---- states --------------------------------------------------------------
   var landingDay = null, landingAt = 0;   // this device's day; abroad the venue's turns later, hence the age too
   function showEmpty() {
-    document.title = 'Phish Stats App';
+    // Not on the way to a song: the server already named it in the title.
+    if (!new URLSearchParams(location.search).get('song')) document.title = 'Phish Stats App';
     landingDay = P.showDay ? P.showDay() : null; landingAt = Date.now();
     out.innerHTML = '<div id="landing"></div>';
     // The status strip, show-day forecast, latest show, season and "today in

@@ -1,6 +1,6 @@
-{#- Link-preview tags, the same on every page: a scraper runs no script, so it
-    cannot be told which show or song the page is about. No og:title and no
-    og:url, so a preview falls back to the page's own <title> and address. -#}
+{#- Link-preview tags. On a show's page and a song's, lib/web/preview.js swaps
+    the descriptions and adds og:title and og:url. The other pages have neither,
+    so their preview falls back to the page's own <title> and address. -#}
 <meta name="description" content="Phish setlists, song histories, gaps, bustouts, jam lengths and venue stats. An unofficial fan site with data from Phish.net.">
 <meta property="og:site_name" content="Phish Stats App">
 <meta property="og:type" content="website">

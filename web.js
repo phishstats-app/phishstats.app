@@ -18,6 +18,7 @@ const crypto = require('node:crypto');
 
 const { openDb, CACHE_MS } = require('./lib/web/db');
 const { warm } = require('./lib/web/warm');
+const { showPreview, songPreview, withPreview } = require('./lib/web/preview');
 const { handleApi } = require('./lib/web/api');
 const { loadPages } = require('./lib/web/pages');
 const { readBuild, formatBuild } = require('./lib/web/build');
@@ -129,6 +130,21 @@ function sendHtml(res, page, method, ifNoneMatch) {
     return send(res, 304, { ETag: page.etag, 'Cache-Control': PAGE_CACHE }, undefined, method);
   }
   return send(res, 200, { 'Content-Type': HTML, 'Cache-Control': PAGE_CACHE, ETag: page.etag, ...page.headers }, page.html, method);
+}
+
+// A page about one show or song: the same document with its own title and
+// preview tags. The tag covers them, so it is worked out before the document
+// is, and a revalidation that matches never builds one. The policy is the
+// page's own, since only the head's text changes, not the inline script.
+// find: () => preview or null. A lookup that fails costs the preview, not
+// the page.
+function sendPreviewed(res, page, method, ifNoneMatch, find) {
+  let preview = null;
+  try { preview = find(); } catch (err) { console.error('preview failed: %s', err.message); }
+  if (!preview) return sendHtml(res, page, method, ifNoneMatch);
+  const etag = '"' + crypto.createHash('sha1').update(page.etag + JSON.stringify(preview)).digest('hex') + '"';
+  if (etagMatches(ifNoneMatch, etag)) return sendHtml(res, { etag }, method, etag);
+  return sendHtml(res, { html: withPreview(page.html, preview), headers: page.headers, etag }, method);
 }
 
 // Data revalidates on every request, as the pages do: private (inert without
@@ -279,6 +295,8 @@ function createWebServer({ db, rootDir = __dirname, build = readBuild(rootDir), 
           url.searchParams.set('venue', String(root));
           return redirect(res, '/song?' + url.searchParams.toString(), method);
         }
+        const asked = url.searchParams.get('song');
+        if (asked) return sendPreviewed(res, pages.song, method, req.headers['if-none-match'], () => songPreview(db, asked));
         return sendHtml(res, pages.song, method, req.headers['if-none-match']);
       }
       if (pathname === '/about') return sendHtml(res, pages.about, method, req.headers['if-none-match']);
@@ -296,7 +314,7 @@ function createWebServer({ db, rootDir = __dirname, build = readBuild(rootDir), 
       if (show) {
         const date = decodeSegment(show[1]);
         if (date === null || !DATE.test(date) || !isRealDay(date)) return notFound(res, method);
-        return sendHtml(res, pages.show, method, req.headers['if-none-match']);
+        return sendPreviewed(res, pages.show, method, req.headers['if-none-match'], () => showPreview(db, date));
       }
 
       const venue = /^\/venue\/([^/]+)$/.exec(pathname);
