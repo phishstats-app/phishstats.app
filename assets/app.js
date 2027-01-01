@@ -115,7 +115,7 @@
   // Mirrors lib/bsky.js songKey: case, curly quotes, a leading article, "&",
   // and the phish.com account's own spellings all reduce to one key.
   var ALIASES = { '2001': 'also sprach zarathustra', 'axilla 2': 'axilla (part ii)', 'axilla ii': 'axilla (part ii)', 'sample in jar': 'sample in a jar', 'sneaking sally through the alley': "sneakin' sally thru the alley", "sneakin' sally through the alley": "sneakin' sally thru the alley", 'sneaking sally thru the alley': "sneakin' sally thru the alley", '...with': 'the curtain with', 'beneath a sea of stars': 'beneath a sea of stars part 1', 'rock & roll': 'rock and roll',
-    "hailey's comet": "halley's comet", 'avenu makenu': 'avenu malkenu', 'bouncing round the room': 'bouncing around the room', 'axilla 1': 'axilla', 'axilla i': 'axilla', 'big black creature from mars': 'big black furry creature from mars', 'axis bold as love': 'bold as love', 'a life beyond a dream': 'a life beyond the dream', 'everything right': "everything's right" };
+    "hailey's comet": "halley's comet", 'avenu makenu': 'avenu malkenu', 'bouncing round the room': 'bouncing around the room', 'axilla 1': 'axilla', 'axilla i': 'axilla', 'big black creature from mars': 'big black furry creature from mars', 'axis bold as love': 'bold as love', 'a life beyond a dream': 'a life beyond the dream', 'everything right': "everything's right", 'drift while sleeping': "drift while you're sleeping", 'santos': 'say it to me s.a.n.t.o.s.' };
   function songKey(name) {
     var s = String(name || '').trim().toLowerCase().replace(/[‘’‛]/g, "'");
     if (ALIASES[s]) s = ALIASES[s];

@@ -154,6 +154,19 @@ test('songKey normalises case, curly apostrophes and punctuation', () => {
   assert.equal(songKey('Sample in Jar'), songKey('Sample in a Jar'));
 });
 
+// The live panel has its own copy of the names (assets/app.js). 2026-12-31: the
+// account posted "Drift While Sleeping" and the panel called it a debut.
+test('shortened titles match the catalog, in the ingest and on the page', () => {
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'assets', 'app.js'), 'utf8');
+  const from = src.indexOf('var ALIASES ='), to = src.indexOf('\n  }', src.indexOf('function songKey', from)) + 4;
+  const pageKey = new Function(src.slice(from, to) + '\nreturn songKey;')();
+  for (const key of [songKey, pageKey]) {
+    assert.equal(key('Drift While Sleeping'), key("Drift While You're Sleeping"));
+    assert.equal(key('Drift While You’re Sleeping'), key("Drift While You're Sleeping"));
+    assert.equal(key('SANTOS'), key('Say It To Me S.A.N.T.O.S.'));
+  }
+});
+
 test('fetchFeedSince pages backwards until it passes the cutoff', async () => {
   const pages = {
     null: { feed: [DICKS[12], DICKS[11], DICKS[10]].map((p) => wrap(p)), cursor: 'c1' },
